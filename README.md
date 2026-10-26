@@ -39,34 +39,3 @@ src/
 ```
 
 Touch buttons and gestures dispatch the same actions into the reducer in `kiosk.js`. For example the Review order button and a held thumbs up both send `confirm`.
-
-## Connecting the recogniser
-
-Run a WebSocket server on `ws://localhost:8765` that sends one message per camera frame:
-
-```json
-{ "type": "frame", "hands": [{ "label": "three", "confidence": 0.94 }] }
-```
-
-For the camera view at the bottom of the kiosk, also send a small picture a few times a second (about 10 per second is enough), and optionally the hand box so the kiosk can outline the hand:
-
-```json
-{ "type": "preview", "jpeg": "<base64 JPEG, about 320 x 240>" }
-{ "type": "frame", "hands": [{ "label": "three", "confidence": 0.94, "box": [0.40, 0.30, 0.20, 0.30] }] }
-```
-
-`box` is `[x, y, width, height]` from 0 to 1 in the camera picture (for example from the MediaPipe landmarks). Send the picture unflipped; the kiosk mirrors it. The picture is only shown on the kiosk screen and is never stored.
-
-```python
-small = cv2.resize(frame, (320, 240))
-ok, buf = cv2.imencode('.jpg', small, [cv2.IMWRITE_JPEG_QUALITY, 60])
-await ws.send(json.dumps({"type": "preview", "jpeg": base64.b64encode(buf).decode()}))
-```
-
-Labels use the HaGRID class names: `one`, `peace` or `two_up` (2), `three` or `three2` (3), `four`, `open_palm`, `thumbs_up`, `thumbs_down`, `fist`, `no_gesture` or `other`. No swipe detection is needed. A single-hand message `{ "type": "frame", "hand": true, "label": "three", "confidence": 0.93 }` also works. The kiosk sends `{ "type": "camera", "on": true/false }` so the camera only runs while gestures are on.
-
-Timings and the confidence threshold are in `CONFIG` at the top of `kiosk.js`.
-
-## Keeping the code tidy
-
-The code is formatted with Prettier using the settings in `.prettierrc`. In VS Code, install the **Prettier - Code formatter** extension, then press **Shift+Alt+F** in a file to format it (or turn on **Format On Save** in Settings).
