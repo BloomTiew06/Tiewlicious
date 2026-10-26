@@ -56,7 +56,10 @@ const fresh = () => ({
   timedOut: false,
 });
 
-export function useGestures({ on, dispatch, kioskRef, screenKey }) {
+// zoneLock: when set (e.g. 'dialog' while the cancel box is open), numbers only point at that zone.
+export function useGestures({ on, dispatch, kioskRef, screenKey, zoneLock = null }) {
+  const lockRef = useRef(zoneLock);
+  lockRef.current = zoneLock;
   const r = useRef(fresh());
   const [view, setView] = useState({});
   const [connected, setConnected] = useState(false);
@@ -75,7 +78,8 @@ export function useGestures({ on, dispatch, kioskRef, screenKey }) {
   // What a completed gesture does on the current screen.
   const act = useCallback(
     (token) => {
-      const { zone, focus } = selRef.current;
+      const { focus } = selRef.current;
+      const zone = lockRef.current ?? selRef.current.zone;
       const kiosk = kioskRef.current;
       const box = (n) => kiosk?.querySelector(`[data-zone="${zone}"][data-num="${n}"]`);
       const gesture = (type, payload) => dispatch({ type, payload, source: 'gesture' });
@@ -89,6 +93,7 @@ export function useGestures({ on, dispatch, kioskRef, screenKey }) {
         return;
       }
       if (token === 'fist') {
+        if (lockRef.current) return; // categories are not reachable while a box is open
         if (!kiosk?.querySelector('[data-zone="cat"]'))
           return gesture('notice', { key: 'fistOnMenu' });
         return select({ zone: zone === 'cat' ? 'main' : 'cat', focus: null });
@@ -232,5 +237,5 @@ export function useGestures({ on, dispatch, kioskRef, screenKey }) {
     };
   }, [on, feed]);
 
-  return { ...view, zone: sel.zone, focus: sel.focus, connected, preview };
+  return { ...view, zone: zoneLock ?? sel.zone, focus: sel.focus, connected, preview };
 }

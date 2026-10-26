@@ -27,6 +27,8 @@ After the welcome screen the customer picks English, Bahasa Melayu or 中文. Ev
 - The menu shows 4 food boxes per page (2 x 2), so any box can be picked with one hand. Hold an open palm for 1 second for the next page.
 - A fist switches the numbers to the category rail. The rail is outlined and the categories show 1 to 5; the open palm counts as 5 here. Show a number, then thumbs up, and the menu jumps to that category with numbers back on the food.
 - The review screen pages its order lines the same way.
+- Cancel order: the top bar has a **Cancel order** button, and a thumbs down on the menu does the same. A box asks first (1 = yes, cancel; 2 = no, keep ordering; thumbs down also keeps ordering). Cancelling clears the order, turns the camera off and goes back to the welcome screen, where the language can be chosen again.
+- Change language: the language button in the top bar (EN, BM or 中文) opens the language screen mid-order. The order is kept and the kiosk returns to the same screen in the new language.
 - While gestures are on, the bottom bar shows a small camera view and a reference of all five gestures (numbers, thumbs up, thumbs down, fist, open palm) with what each does on the current screen. Gestures that do nothing on a screen are faded. The camera view's border and label turn green when a hand is seen.
 
 ## Files
