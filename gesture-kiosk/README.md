@@ -33,7 +33,7 @@ src/
   main.jsx         starts React
   App.jsx          all screens and UI pieces
   App.css          styles (1080 x 1920 kiosk, scaled to fit)
-  FoodArt.jsx      one drawing per menu item (swap for real photos later)
+  FoodArt.jsx      one drawing per menu item
   kiosk.js         settings, menu data, session reducer (no UI)
   useGestures.js   gesture rules and the WebSocket link to the Python server
 ```
