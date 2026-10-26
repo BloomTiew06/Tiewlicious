@@ -1,4 +1,4 @@
-# Tiewlicious Kiosk (React)
+# Tiewlicious Kiosk
 
 Fast food ordering kiosk where touch and hand gestures both work on every screen.
 
