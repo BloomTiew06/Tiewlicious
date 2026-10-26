@@ -5,16 +5,21 @@ Fast food ordering kiosk where touch and hand gestures both work on every screen
 ## Run
 
 1. Start the Python gesture server (MediaPipe, CNN, Decision Tree) so it listens on `ws://localhost:8765`.
-2. Start the kiosk:
+2. Start the kiosk from the `gesture-kiosk` folder:
 
 ```bash
+cd gesture-kiosk
 npm install
 npm run dev
 ```
 
-Open http://localhost:5173 and say "Yes, use gestures" on the consent screen. The kiosk tells the server to turn the camera on, and the camera view at the bottom shows what the server sees. Until the server connects, the camera view says "Connecting to camera…" and the kiosk keeps working by touch.
+Open http://localhost:5173, tap the screen, choose a language (English, Bahasa Melayu or 中文), then say "Yes, use gestures" on the next screen. The kiosk tells the server to turn the camera on, and the camera view at the bottom shows what the server sees. Until the server connects, the camera view says "Connecting to camera…" and the kiosk keeps working by touch.
 
 `npm run build` makes the production files in `dist/`.
+
+## Languages
+
+After the welcome screen the customer picks English, Bahasa Melayu or 中文. Every screen, menu name, description and pop-up message after that uses the chosen language. All text is in `src/i18n.js`: add a line there to change wording, and anything missing falls back to English. The welcome screen shows its main lines in all three languages because no language has been chosen yet. Chinese uses the Noto Sans SC font.
 
 ## How selection works
 
@@ -34,6 +39,7 @@ src/
   App.jsx          all screens and UI pieces
   App.css          styles (1080 x 1920 kiosk, scaled to fit)
   FoodArt.jsx      one drawing per menu item
+  i18n.js          all customer text in English, Bahasa Melayu and Chinese
   kiosk.js         settings, menu data, session reducer (no UI)
   useGestures.js   gesture rules and the WebSocket link to the Python server
 ```

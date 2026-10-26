@@ -152,7 +152,7 @@ export const ITEMS = [
 
 export const itemById = (id) => ITEMS.find((i) => i.id === id);
 export const isMain = (item) => item.cat === 'burgers' || item.cat === 'chicken';
-export const money = (n) => `RM ${n.toFixed(2)}`;
+export const money = (n) => `RM\u00A0${n.toFixed(2)}`; // non-breaking space keeps "RM" with the amount
 export const lineTotal = (l) => (itemById(l.itemId).price + (l.set ? CONFIG.SET_EXTRA : 0)) * l.qty;
 export const cartCount = (cart) => cart.reduce((n, l) => n + l.qty, 0);
 export const cartTotal = (cart) => cart.reduce((n, l) => n + lineTotal(l), 0);
@@ -161,7 +161,9 @@ export const pageCount = (cat) =>
 export const linePages = (cart) => Math.max(1, Math.ceil(cart.length / CONFIG.LINES_PER_PAGE));
 
 export const initialState = {
-  screen: 'welcome', // welcome, consent, guide, menu, item, review, confirm, payment, done
+  // welcome, language, consent, guide, menu, item, review, confirm, payment, done
+  screen: 'welcome',
+  lang: 'en', // en, ms or zh
   gestureOn: false, // camera and recogniser running
   guideReturn: 'menu',
   cat: 'burgers',
@@ -175,24 +177,27 @@ export const initialState = {
   toast: null,
 };
 
-const toast = (s, text, source) => ({ ...s, toast: { id: Math.random(), text, source } });
+// Pop-up message. key is a text key from i18n.js; vars fill its {placeholders}.
+const toast = (s, key, source, vars = {}) => ({
+  ...s,
+  toast: { id: Math.random(), key, vars, source },
+});
 const clamp = (n) => Math.max(1, Math.min(9, n));
 
 function addDraft(s, source) {
   const d = s.draft;
   if (d.editId) {
     const cart = s.cart.map((l) => (l.id === d.editId ? { ...l, qty: d.qty, set: d.set } : l));
-    return toast({ ...s, cart, draft: null, screen: 'review' }, 'Order updated', source);
+    return toast({ ...s, cart, draft: null, screen: 'review' }, 'orderUpdated', source);
   }
   const same = s.cart.find((l) => l.itemId === d.itemId && l.set === d.set);
   const cart = same
     ? s.cart.map((l) => (l === same ? { ...l, qty: clamp(l.qty + d.qty) } : l))
     : [...s.cart, { id: s.nextId, ...d }];
-  return toast(
-    { ...s, cart, nextId: s.nextId + 1, draft: null, screen: 'menu' },
-    `Added ${d.qty} × ${itemById(d.itemId).name}`,
-    source,
-  );
+  return toast({ ...s, cart, nextId: s.nextId + 1, draft: null, screen: 'menu' }, 'added', source, {
+    qty: d.qty,
+    itemId: d.itemId,
+  });
 }
 
 // Thumbs up and the main button on each screen both mean "yes, carry on".
@@ -203,7 +208,7 @@ function confirm(s, source) {
     case 'menu':
       return s.cart.length
         ? { ...s, screen: 'review', linePage: 0 }
-        : toast(s, 'Your order is empty. Choose an item first', source);
+        : toast(s, 'emptyChooseFirst', source);
     case 'item':
       return addDraft(s, source);
     case 'review':
@@ -211,7 +216,7 @@ function confirm(s, source) {
     case 'confirm':
       return { ...s, screen: 'payment', payMethod: null };
     case 'payment':
-      return s.payMethod ? s : toast(s, 'Show 1 or 2 fingers to choose how to pay', source);
+      return s.payMethod ? s : toast(s, 'show1or2', source);
     default:
       return s;
   }
@@ -219,7 +224,8 @@ function confirm(s, source) {
 
 // Thumbs down and the Back button on each screen.
 const BACK = {
-  consent: 'welcome',
+  language: 'welcome',
+  consent: 'language',
   item: 'menu',
   review: 'menu',
   confirm: 'review',
@@ -235,11 +241,11 @@ function back(s) {
 // The open palm only goes forward, so "next" wraps from the last page back to page 1.
 function turnPage(s, step, source) {
   const key = s.screen === 'review' ? 'linePage' : s.screen === 'menu' ? 'page' : null;
-  if (!key) return toast(s, 'There is only one page here', source);
+  if (!key) return toast(s, 'onlyOnePage', source);
   const count = key === 'page' ? pageCount(s.cat) : linePages(s.cart);
-  if (count <= 1) return toast(s, 'There is only one page here', source);
+  if (count <= 1) return toast(s, 'onlyOnePage', source);
   const page = step > 0 ? (s[key] + 1) % count : Math.max(0, s[key] - 1);
-  return toast({ ...s, [key]: page }, `Page ${page + 1} of ${count}`, source);
+  return toast({ ...s, [key]: page }, 'pageOf', source, { p: page + 1, n: count });
 }
 
 function moveCat(s, step) {
@@ -254,7 +260,9 @@ export function reducer(s, a) {
     case 'reset':
       return initialState;
     case 'start':
-      return { ...s, screen: 'consent' };
+      return { ...s, screen: 'language' };
+    case 'setLang':
+      return { ...s, lang: p.lang, screen: 'consent' };
     case 'consent':
       return p.accept
         ? { ...s, gestureOn: true, screen: 'guide', guideReturn: 'menu' }
@@ -267,11 +275,11 @@ export function reducer(s, a) {
     case 'timeout':
       return toast(
         { ...s, gestureOn: false, screen: s.screen === 'guide' ? s.guideReturn : s.screen },
-        'Camera off. Tap Activate Gesture to use it again',
+        'cameraOff',
         'system',
       );
     case 'engage':
-      return toast(s, 'Gestures ready', a.source);
+      return toast(s, 'gesturesReady', a.source);
     case 'confirm':
       return confirm(s, a.source);
     case 'back':
@@ -310,12 +318,12 @@ export function reducer(s, a) {
           screen: 'review',
           linePage: Math.min(s.linePage, linePages(cart) - 1),
         },
-        'Removed from your order',
+        'removed',
         a.source,
       );
     }
     case 'notice':
-      return toast(s, p.text, a.source);
+      return toast(s, p.key, a.source, p.vars);
     case 'pay':
       return { ...s, payMethod: p.method };
     case 'paid':

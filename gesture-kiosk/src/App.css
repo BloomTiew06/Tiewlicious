@@ -11,7 +11,8 @@
   --pandan: #0f5c4c; /* gesture mode */
   --pandan-soft: #dcefe8;
   --stage: #1f1c19; /* page around the kiosk */
-  --font: 'Atkinson Hyperlegible Next', system-ui, 'Segoe UI', Roboto, sans-serif;
+  --font: 'Atkinson Hyperlegible Next', 'Noto Sans SC', system-ui, 'Segoe UI', 'Microsoft YaHei',
+    Roboto, sans-serif;
 }
 
 * {
@@ -116,6 +117,9 @@ body {
 }
 .actions .btn {
   padding: 0 28px;
+  white-space: normal;
+  line-height: 1.1;
+  text-align: center;
 }
 .art {
   display: block;
@@ -991,4 +995,41 @@ output {
   .grid {
     animation: none;
   }
+}
+
+/* ---------- language choice ---------- */
+.welcome-other {
+  font-size: 40px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.welcome-other.small {
+  font-size: 32px;
+  margin-top: -16px;
+}
+.btn.lang {
+  flex-direction: column;
+  gap: 4px;
+  min-height: 190px;
+  border-color: var(--line);
+  white-space: normal;
+}
+.lang-name {
+  font-size: 60px;
+  font-weight: 800;
+  line-height: 1.1;
+}
+.lang-hint {
+  font-size: 30px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.btn.link {
+  min-height: 96px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 32px;
+  text-decoration: underline;
+  text-underline-offset: 8px;
 }

@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useReducer,
   useRef,
   useState,
@@ -21,6 +22,7 @@ import {
   IconHandStop,
   IconHandTwoFingers,
   IconHelpCircle,
+  IconLanguage,
   IconMinus,
   IconPencil,
   IconPlus,
@@ -47,91 +49,65 @@ import {
 } from './kiosk.js';
 import { inputSource, useGestures } from './useGestures.js';
 import FoodArt from './FoodArt.jsx';
+import { LANGS, categoryName, itemDesc, itemName, makeT } from './i18n.js';
 import './App.css';
 
 const W = 1080; // kiosk screen size, same as the Figma frames
 const H = 1920;
 
+// Gestures in the order the guide and the bottom bar list them.
+// Their text lives in i18n.js as guide_<key> and guide_<key>_how.
 const GUIDE = [
-  {
-    key: 'number',
-    Icon: IconHandTwoFingers,
-    does: 'Highlight a box',
-    how: 'Show 1, 2, 3 or 4 fingers. Each box has its number in the corner',
-  },
-  {
-    key: 'thumbs_up',
-    Icon: IconThumbUp,
-    does: 'Press it',
-    how: 'Hold a thumbs up for 1 second. With nothing highlighted it presses the main button',
-  },
-  {
-    key: 'thumbs_down',
-    Icon: IconThumbDown,
-    does: 'Cancel or go back',
-    how: 'Hold a thumbs down for 1 second. It clears the highlight first',
-  },
-  {
-    key: 'fist',
-    Icon: IconHandGrab,
-    does: 'Change food category',
-    how: 'Hold a fist for 1 second. The categories get numbers 1 to 5 (open palm is 5)',
-  },
-  {
-    key: 'open_palm',
-    Icon: IconHandStop,
-    does: 'More food',
-    how: 'Hold an open palm for 1 second for the next page. After the last page it goes back to page 1',
-  },
+  { key: 'number', Icon: IconHandTwoFingers },
+  { key: 'thumbs_up', Icon: IconThumbUp },
+  { key: 'thumbs_down', Icon: IconThumbDown },
+  { key: 'fist', Icon: IconHandGrab },
+  { key: 'open_palm', Icon: IconHandStop },
 ];
 const ICON = Object.fromEntries(GUIDE.map((g) => [g.key, g.Icon]));
 
-// Gestures shown in the bottom bar for each screen
 // Bottom reference: all five gestures are always listed in this order, with
-// what each one does on the current screen. [text, text while a box is highlighted]
+// what each one does on the current screen. [text key, text key while a box is highlighted]
 // A gesture with no text does nothing on that screen and is shown faded.
 const GESTURE_ORDER = ['number', 'thumbs_up', 'thumbs_down', 'fist', 'open_palm'];
 const HINTS = {
-  guide: { thumbs_up: ['Start ordering'], thumbs_down: ['Close'] },
+  guide: { thumbs_up: ['startOrdering'], thumbs_down: ['close'] },
   menu: {
-    number: ['Pick food'],
-    thumbs_up: ['Review order', 'Open it'],
-    thumbs_down: ['', 'Cancel'],
-    fist: ['Categories'],
-    open_palm: ['Next page'],
+    number: ['pickFood'],
+    thumbs_up: ['reviewOrder', 'openIt'],
+    thumbs_down: ['', 'cancel'],
+    fist: ['categories'],
+    open_palm: ['nextPage'],
   },
   'menu:cat': {
-    number: ['Pick category'],
-    thumbs_up: ['', 'Show it'],
-    thumbs_down: ['Back to food', 'Cancel'],
-    fist: ['Back to food'],
-    open_palm: ['Pick 5'],
+    number: ['pickCategory'],
+    thumbs_up: ['', 'showIt'],
+    thumbs_down: ['backToFood', 'cancel'],
+    fist: ['backToFood'],
+    open_palm: ['pick5'],
   },
   item: {
-    number: ['Pick an option'],
-    thumbs_up: ['Add to order', 'Press it'],
-    thumbs_down: ['Back', 'Cancel'],
+    number: ['pickOption'],
+    thumbs_up: ['addToOrder', 'pressIt'],
+    thumbs_down: ['back', 'cancel'],
   },
   review: {
-    number: ['Pick a line'],
-    thumbs_up: ['Place order', 'Change it'],
-    thumbs_down: ['More food', 'Cancel'],
-    open_palm: ['Next page'],
+    number: ['pickLine'],
+    thumbs_up: ['placeOrder', 'changeIt'],
+    thumbs_down: ['moreFood', 'cancel'],
+    open_palm: ['nextPage'],
   },
-  confirm: { thumbs_up: ['Go to payment'], thumbs_down: ['Change order'] },
+  confirm: { thumbs_up: ['goToPayment'], thumbs_down: ['changeOrder'] },
   payment: {
-    number: ['Pick 1 or 2'],
-    thumbs_up: ['', 'Pay this way'],
-    thumbs_down: ['Back', 'Cancel'],
+    number: ['pick1or2'],
+    thumbs_up: ['', 'payThisWay'],
+    thumbs_down: ['back', 'cancel'],
   },
 };
-const GESTURE_NAME = {
-  number: 'Numbers',
-  thumbs_up: 'Thumbs up',
-  thumbs_down: 'Thumbs down',
-  fist: 'Fist',
-  open_palm: 'Open palm',
-};
+
+// { lang, t }: the chosen language and its text lookup, shared with every component.
+const LangCtx = createContext({ lang: 'en', t: makeT('en') });
+const useLang = () => useContext(LangCtx);
 
 // { zone, focus }: which numbered boxes are active and which one is highlighted.
 // null while gestures are off, so no numbers show.
@@ -148,29 +124,35 @@ export default function App() {
   const g = useGestures({ on: state.gestureOn, dispatch, kioskRef, screenKey });
   const scale = useFitScale();
   const Screen = SCREENS[state.screen];
+  const lang = useMemo(() => ({ lang: state.lang, t: makeT(state.lang) }), [state.lang]);
+  useEffect(() => {
+    document.documentElement.lang = state.lang;
+  }, [state.lang]);
 
   return (
-    <div className="stage">
-      <div className="frame" style={{ width: W * scale, height: H * scale }}>
-        <div
-          ref={kioskRef}
-          className={`kiosk ${state.gestureOn ? 'gestures' : ''}`}
-          style={{ transform: `scale(${scale})` }}
-        >
-          <FocusCtx.Provider value={state.gestureOn ? { zone: g.zone, focus: g.focus } : null}>
-            <TopBar state={state} dispatch={dispatch} g={g} />
-            <main className="body" key={state.screen}>
-              <Screen state={state} dispatch={dispatch} />
-            </main>
-          </FocusCtx.Provider>
-          {state.gestureOn && (
-            <GestureBar screen={g.zone === 'cat' ? `${state.screen}:cat` : state.screen} g={g} />
-          )}
-          {g.warn && <TimeoutBanner seconds={g.warn} />}
-          <Toast toast={state.toast} dispatch={dispatch} />
+    <LangCtx.Provider value={lang}>
+      <div className="stage">
+        <div className="frame" style={{ width: W * scale, height: H * scale }}>
+          <div
+            ref={kioskRef}
+            className={`kiosk ${state.gestureOn ? 'gestures' : ''}`}
+            style={{ transform: `scale(${scale})` }}
+          >
+            <FocusCtx.Provider value={state.gestureOn ? { zone: g.zone, focus: g.focus } : null}>
+              <TopBar state={state} dispatch={dispatch} g={g} />
+              <main className="body" key={state.screen}>
+                <Screen state={state} dispatch={dispatch} />
+              </main>
+            </FocusCtx.Provider>
+            {state.gestureOn && (
+              <GestureBar screen={g.zone === 'cat' ? `${state.screen}:cat` : state.screen} g={g} />
+            )}
+            {g.warn && <TimeoutBanner seconds={g.warn} />}
+            <Toast toast={state.toast} dispatch={dispatch} />
+          </div>
         </div>
       </div>
-    </div>
+    </LangCtx.Provider>
   );
 }
 
@@ -200,6 +182,7 @@ function Btn({
   ...rest
 }) {
   const sel = useContext(FocusCtx);
+  const { t } = useLang();
   const live = sel && num != null && sel.zone === zone;
   const focused = live && sel.focus === num;
   return (
@@ -214,7 +197,7 @@ function Btn({
       {live && <span className="num">{num}</span>}
       {focused && (
         <span className="press-tip">
-          <IconThumbUp size={30} /> to press
+          <IconThumbUp size={30} /> {t('toPress')}
         </span>
       )}
       {children}
@@ -230,17 +213,19 @@ const GestureTag = ({ Icon, children }) => (
 );
 
 function HoldTag({ show, gesture = 'thumbs_up' }) {
+  const { t } = useLang();
   if (!show) return null;
   const Icon = ICON[gesture];
   return (
     <span className="hold-tag">
-      or <Icon size={32} />
+      {t('or')} <Icon size={32} />
     </span>
   );
 }
 
 function TopBar({ state, dispatch, g }) {
-  const showControls = !['welcome', 'consent', 'done'].includes(state.screen);
+  const { t } = useLang();
+  const showControls = !['welcome', 'language', 'consent', 'done'].includes(state.screen);
   return (
     <header className="topbar">
       <div className="logo">
@@ -252,21 +237,21 @@ function TopBar({ state, dispatch, g }) {
             {state.gestureOn ? <IconCamera size={36} /> : <IconCameraOff size={36} />}
             {state.gestureOn
               ? !g.connected
-                ? 'Connecting…'
+                ? t('connecting')
                 : g.hand
-                  ? 'Hand seen'
-                  : 'Show your hand'
-              : 'Gestures off'}
+                  ? t('handSeen')
+                  : t('showHand')
+              : t('gesturesOff')}
           </div>
           {state.gestureOn ? (
             state.screen !== 'guide' && (
               <Btn kind="ghost" onClick={() => dispatch({ type: 'openGuide' })}>
-                <IconHelpCircle size={40} /> Gesture Reference
+                <IconHelpCircle size={40} /> {t('gestureRef')}
               </Btn>
             )
           ) : (
             <Btn kind="gesture" onClick={() => dispatch({ type: 'activate' })}>
-              <IconHandStop size={40} /> Activate Gesture
+              <IconHandStop size={40} /> {t('activate')}
             </Btn>
           )}
         </div>
@@ -277,6 +262,7 @@ function TopBar({ state, dispatch, g }) {
 
 // Bottom dock while gestures are on: camera view, then the gesture reference.
 function GestureBar({ screen, g }) {
+  const { t } = useLang();
   const hints = HINTS[screen] ?? {};
   const range = screen === 'menu:cat' ? '1–5' : '1–4';
   return (
@@ -285,7 +271,8 @@ function GestureBar({ screen, g }) {
       <div className="dock-hints">
         {GESTURE_ORDER.map((key) => {
           const [idle = '', focused] = hints[key] ?? [];
-          const text = g.focus != null && focused ? focused : idle;
+          const textKey = g.focus != null && focused ? focused : idle;
+          const text = textKey ? t(textKey) : '';
           const active = g.hold === key;
           const Icon = ICON[key];
           return (
@@ -294,8 +281,8 @@ function GestureBar({ screen, g }) {
                 {key === 'number' ? <b>{g.shownNumber ?? range}</b> : <Icon size={40} />}
                 {active && <Ring progress={g.progress} size={76} stroke={6} />}
               </span>
-              <span className="hint-name">{GESTURE_NAME[key]}</span>
-              <span className="hint-does">{text || 'Not used here'}</span>
+              <span className="hint-name">{t(`g_${key}`)}</span>
+              <span className="hint-does">{text || t('notUsed')}</span>
             </div>
           );
         })}
@@ -308,6 +295,7 @@ function GestureBar({ screen, g }) {
 // The picture comes from the Python recogniser, so it shows exactly what the
 // model sees. Nothing is recorded or stored.
 function CameraPreview({ g }) {
+  const { t } = useLang();
   const waiting = !g.connected || !g.preview;
   return (
     <div
@@ -319,10 +307,10 @@ function CameraPreview({ g }) {
         <div className="cam-waiting">
           <IconCameraOff size={44} />
           {import.meta.env.VITE_DEMO
-            ? 'No camera in this preview'
+            ? t('noCameraPreview')
             : g.connected
-              ? 'Starting camera…'
-              : 'Connecting to camera…'}
+              ? t('startingCamera')
+              : t('connectingCamera')}
         </div>
       )}
       <div className="frame-guide" />
@@ -338,16 +326,16 @@ function CameraPreview({ g }) {
         />
       )}
       <span className="cam-tag">
-        <IconCamera size={18} /> Not recorded
+        <IconCamera size={18} /> {t('notRecorded')}
       </span>
       {!waiting && (
         <span className="cam-status">
           {g.hand ? (
             <>
-              <IconCheck size={20} stroke={3} /> Hand seen
+              <IconCheck size={20} stroke={3} /> {t('handSeen')}
             </>
           ) : (
-            'Hold your hand in the box'
+            t('holdHandBox')
           )}
         </span>
       )}
@@ -376,46 +364,59 @@ function Ring({ progress, size, stroke = 7 }) {
 }
 
 function Toast({ toast, dispatch }) {
+  const { t, lang } = useLang();
   useEffect(() => {
     if (!toast) return undefined;
     const t = setTimeout(() => dispatch({ type: 'dismissToast', payload: { id: toast.id } }), 2600);
     return () => clearTimeout(t);
   }, [toast, dispatch]);
   if (!toast) return null;
+  const vars = { ...toast.vars };
+  if (vars.itemId) vars.name = itemName(itemById(vars.itemId), lang);
   return (
     <div className="toast" role="status" key={toast.id}>
-      {toast.text}
-      {toast.source !== 'system' && <small>by {toast.source}</small>}
+      {t(toast.key, vars)}
+      {toast.source !== 'system' && (
+        <small>{t(toast.source === 'gesture' ? 'byGesture' : 'byTouch')}</small>
+      )}
     </div>
   );
 }
 
-const TimeoutBanner = ({ seconds }) => (
-  <div className="timeout" role="alert">
-    <IconAlertTriangle size={56} />
-    <div>
-      <strong>No gesture seen. Camera turns off in {seconds} s</strong>
-      Show any gesture to keep gestures on. Touch still works.
+function TimeoutBanner({ seconds }) {
+  const { t } = useLang();
+  return (
+    <div className="timeout" role="alert">
+      <IconAlertTriangle size={56} />
+      <div>
+        <strong>{t('timeoutTitle', { s: seconds })}</strong>
+        {t('timeoutBody')}
+      </div>
     </div>
-  </div>
-);
+  );
+}
 
-const BackBtn = ({ state, dispatch, children = 'Back' }) => (
-  <Btn onClick={() => dispatch({ type: 'back' })}>
-    <IconChevronLeft size={48} /> {children}
-    <HoldTag show={state.gestureOn} gesture="thumbs_down" />
-  </Btn>
-);
+function BackBtn({ state, dispatch, children }) {
+  const { t } = useLang();
+  return (
+    <Btn onClick={() => dispatch({ type: 'back' })}>
+      <IconChevronLeft size={48} /> {children ?? t('back')}
+      <HoldTag show={state.gestureOn} gesture="thumbs_down" />
+    </Btn>
+  );
+}
 
 /* ---------- screens ---------- */
 
+// Shown before a language is chosen, so the main lines appear in all three.
 function Welcome({ dispatch }) {
   return (
     <button type="button" className="screen welcome" onClick={() => dispatch({ type: 'start' })}>
       <FoodArt id="b2" className="welcome-food" label="Double Ayam Burger" />
       <h1>Order here</h1>
-      <p className="lead">Use touch or hand gestures. Every step works both ways.</p>
+      <p className="welcome-other">Pesan di sini · 在此点餐</p>
       <span className="welcome-cta">Tap the screen to start</span>
+      <p className="welcome-other small">Sentuh skrin untuk mula · 轻触屏幕开始</p>
       <p className="note">
         <IconCamera size={36} /> The camera stays off until you choose to use gestures.
       </p>
@@ -423,65 +424,92 @@ function Welcome({ dispatch }) {
   );
 }
 
+// Malaysia's three main languages. The choice translates every screen after this one.
+function Language({ dispatch }) {
+  const { t } = useLang();
+  return (
+    <section className="screen center">
+      <span className="badge-icon">
+        <IconLanguage size={130} stroke={1.6} />
+      </span>
+      <h1>{t('chooseLanguage')}</h1>
+      <p className="lead">{t('chooseLanguageOther')}</p>
+      <div className="stack">
+        {LANGS.map((l) => (
+          <Btn
+            key={l.id}
+            kind="lang xl"
+            onClick={() => dispatch({ type: 'setLang', payload: { lang: l.id } })}
+          >
+            <span className="lang-name">{l.name}</span>
+            <span className="lang-hint">{l.hint}</span>
+          </Btn>
+        ))}
+      </div>
+      <Btn kind="link" onClick={() => dispatch({ type: 'back' })}>
+        <IconChevronLeft size={40} /> Back · Kembali · 返回
+      </Btn>
+    </section>
+  );
+}
+
 // Asked before the camera turns on (proposal 3.2 and 3.6)
 function Consent({ dispatch }) {
+  const { t } = useLang();
   return (
     <section className="screen center">
       <span className="badge-icon">
         <IconHandStop size={140} stroke={1.6} />
       </span>
-      <h1>Order with hand gestures?</h1>
-      <p className="lead">
-        Browse and choose food without touching the screen. You can switch between gestures and
-        touch at any time.
-      </p>
+      <h1>{t('consentTitle')}</h1>
+      <p className="lead">{t('consentLead')}</p>
       <div className="privacy">
         <IconShieldLock size={56} />
-        <p>
-          If you say yes, the camera above this screen turns on and watches for your hand only. A
-          small camera view at the bottom shows what it sees. The video is used to read your
-          gestures in real time and is not kept.
-        </p>
+        <p>{t('consentPrivacy')}</p>
       </div>
       <div className="stack">
         <Btn
           kind="gesture xl"
           onClick={() => dispatch({ type: 'consent', payload: { accept: true } })}
         >
-          <IconCamera size={52} /> Yes, use gestures
+          <IconCamera size={52} /> {t('yesGestures')}
         </Btn>
         <Btn
           kind="secondary xl"
           onClick={() => dispatch({ type: 'consent', payload: { accept: false } })}
         >
-          <IconHandFinger size={52} /> No, use touch only
+          <IconHandFinger size={52} /> {t('noTouch')}
         </Btn>
       </div>
+      <Btn kind="link" onClick={() => dispatch({ type: 'back' })}>
+        <IconLanguage size={40} /> {t('changeLanguage')}
+      </Btn>
     </section>
   );
 }
 
 // Shown on every activation and from the Gesture Reference button
 function Guide({ state, dispatch }) {
+  const { t } = useLang();
   return (
     <section className="screen">
-      <h1>How to use gestures</h1>
-      <p className="lead">Hold your hand about an arm’s length from the screen.</p>
+      <h1>{t('guideTitle')}</h1>
+      <p className="lead">{t('guideLead')}</p>
       <ul className="guide">
-        {GUIDE.map(({ key, Icon, does, how }) => (
+        {GUIDE.map(({ key, Icon }) => (
           <li key={key}>
             <span className="guide-icon">
               <Icon size={72} stroke={1.8} />
             </span>
             <span>
-              <strong>{does}</strong>
-              {how}
+              <strong>{t(`guide_${key}`)}</strong>
+              {t(`guide_${key}_how`)}
             </span>
           </li>
         ))}
       </ul>
       <Btn kind="primary xl" className="push" onClick={() => dispatch({ type: 'confirm' })}>
-        {state.cart.length ? 'Back to my order' : 'Start ordering'}
+        {state.cart.length ? t('backToMyOrder') : t('startOrdering')}
         <HoldTag show={state.gestureOn} />
       </Btn>
     </section>
@@ -489,6 +517,7 @@ function Guide({ state, dispatch }) {
 }
 
 function Menu({ state, dispatch }) {
+  const { t, lang } = useLang();
   const sel = useContext(FocusCtx);
   const catMode = sel?.zone === 'cat';
   const items = ITEMS.filter((i) => i.cat === state.cat);
@@ -498,7 +527,7 @@ function Menu({ state, dispatch }) {
   return (
     <section className={`menu ${catMode ? 'cat-mode' : ''}`}>
       <nav className="rail">
-        <GestureTag Icon={IconHandGrab}>{catMode ? 'Pick 1–5' : 'Fist'}</GestureTag>
+        <GestureTag Icon={IconHandGrab}>{catMode ? t('pickRange') : t('fistTag')}</GestureTag>
         {CATEGORIES.map((c, i) => (
           <Btn
             key={c.id}
@@ -507,17 +536,20 @@ function Menu({ state, dispatch }) {
             kind={`cat ${c.id === state.cat ? 'current' : ''}`}
             onClick={() => dispatch({ type: 'setCat', payload: { cat: c.id } })}
           >
-            <FoodArt id={c.icon} label={c.name} />
-            {c.name}
+            <FoodArt id={c.icon} label={categoryName(c, lang)} />
+            {categoryName(c, lang)}
           </Btn>
         ))}
       </nav>
       <div className="menu-main">
         <div className="menu-head">
-          <h1>{CATEGORIES.find((c) => c.id === state.cat).name}</h1>
-          <span>
-            Page {state.page + 1} of {pages}
-          </span>
+          <h1>
+            {categoryName(
+              CATEGORIES.find((c) => c.id === state.cat),
+              lang,
+            )}
+          </h1>
+          <span>{t('pageOf', { p: state.page + 1, n: pages })}</span>
         </div>
         <div
           className={`grid ${CONFIG.PER_PAGE > 6 ? 'dense' : CONFIG.PER_PAGE > 4 ? 'mid' : ''}`}
@@ -531,8 +563,8 @@ function Menu({ state, dispatch }) {
               num={i + 1}
               onClick={() => dispatch({ type: 'openItem', payload: { itemId: item.id } })}
             >
-              <FoodArt id={item.id} label={item.name} />
-              <span className="card-name">{item.name}</span>
+              <FoodArt id={item.id} label={itemName(item, lang)} />
+              <span className="card-name">{itemName(item, lang)}</span>
               <span className="price">{money(item.price)}</span>
             </Btn>
           ))}
@@ -540,16 +572,16 @@ function Menu({ state, dispatch }) {
         <div className="pager">
           <Btn
             kind="round"
-            aria-label="Previous page"
+            aria-label={t('previousPage')}
             disabled={state.page === 0}
             onClick={() => dispatch({ type: 'prevPage' })}
           >
             <IconChevronLeft size={56} />
           </Btn>
-          <GestureTag Icon={IconHandStop}>Open palm for next page</GestureTag>
+          <GestureTag Icon={IconHandStop}>{t('palmNextPage')}</GestureTag>
           <Btn
             kind="round"
-            aria-label="Next page"
+            aria-label={t('nextPage')}
             disabled={state.page >= pages - 1}
             onClick={() => dispatch({ type: 'nextPage' })}
           >
@@ -562,14 +594,14 @@ function Menu({ state, dispatch }) {
           <IconShoppingBag size={56} />
           {n ? (
             <>
-              {n} {n === 1 ? 'item' : 'items'}, <strong>{money(cartTotal(state.cart))}</strong>
+              {t('items', { n })}, <strong>{money(cartTotal(state.cart))}</strong>
             </>
           ) : (
-            'Your order is empty'
+            t('orderEmpty')
           )}
         </span>
         <Btn kind="primary" disabled={!n} onClick={() => dispatch({ type: 'confirm' })}>
-          Review order <HoldTag show={state.gestureOn && n > 0} />
+          {t('reviewOrder')} <HoldTag show={state.gestureOn && n > 0} />
         </Btn>
       </div>
     </section>
@@ -577,6 +609,7 @@ function Menu({ state, dispatch }) {
 }
 
 function Item({ state, dispatch }) {
+  const { t, lang } = useLang();
   const d = state.draft;
   const item = itemById(d.itemId);
   const total = (item.price + (d.set ? CONFIG.SET_EXTRA : 0)) * d.qty;
@@ -592,10 +625,10 @@ function Item({ state, dispatch }) {
   return (
     <section className="screen">
       <div className="hero">
-        <FoodArt id={item.id} label={item.name} />
+        <FoodArt id={item.id} label={itemName(item, lang)} />
       </div>
-      <h1>{item.name}</h1>
-      <p className="lead">{item.desc}</p>
+      <h1>{itemName(item, lang)}</h1>
+      <p className="lead">{itemDesc(item, lang)}</p>
       {isMain(item) && (
         <div className="stack">
           {[false, true].map((set) => (
@@ -606,21 +639,19 @@ function Item({ state, dispatch }) {
               onClick={() => dispatch({ type: 'setSet', payload: { set } })}
             >
               <span className="check">{d.set === set && <IconCheck size={40} stroke={3} />}</span>
-              <span className="grow">
-                {set ? 'Make it a set (fries and a drink)' : 'Ala carte'}
-              </span>
+              <span className="grow">{set ? t('setOption') : t('alaCarte')}</span>
               {set ? `+ ${money(CONFIG.SET_EXTRA)}` : ''}
             </Btn>
           ))}
         </div>
       )}
       <div className="qty">
-        <strong>Quantity</strong>
+        <strong>{t('quantity')}</strong>
         <Btn
           kind="round"
           num={nums.less}
           repeat
-          aria-label={removing ? 'Remove from order' : 'One less'}
+          aria-label={removing ? t('removeFromOrder') : t('oneLess')}
           disabled={d.qty <= 1 && !removing}
           onClick={() =>
             dispatch(
@@ -637,7 +668,7 @@ function Item({ state, dispatch }) {
           kind="round"
           num={nums.more}
           repeat
-          aria-label="One more"
+          aria-label={t('oneMore')}
           disabled={d.qty >= 9}
           onClick={() => dispatch({ type: 'setQty', payload: { qty: d.qty + 1 } })}
         >
@@ -647,7 +678,7 @@ function Item({ state, dispatch }) {
       <div className="actions">
         <BackBtn state={state} dispatch={dispatch} />
         <Btn kind="primary grow" onClick={() => dispatch({ type: 'confirm' })}>
-          {d.editId ? 'Update' : 'Add'} · {money(total)} <HoldTag show={state.gestureOn} />
+          {d.editId ? t('update') : t('add')} · {money(total)} <HoldTag show={state.gestureOn} />
         </Btn>
       </div>
     </section>
@@ -655,6 +686,7 @@ function Item({ state, dispatch }) {
 }
 
 function Review({ state, dispatch }) {
+  const { t, lang } = useLang();
   const n = cartCount(state.cart);
   const pages = linePages(state.cart);
   const page = Math.min(state.linePage, pages - 1);
@@ -662,12 +694,8 @@ function Review({ state, dispatch }) {
   return (
     <section className="screen">
       <div className="menu-head">
-        <h1>Your order</h1>
-        {pages > 1 && (
-          <span>
-            Page {page + 1} of {pages}
-          </span>
-        )}
+        <h1>{t('yourOrder')}</h1>
+        {pages > 1 && <span>{t('pageOf', { p: page + 1, n: pages })}</span>}
       </div>
       <div className="lines">
         {lines.map((l, i) => {
@@ -679,38 +707,36 @@ function Review({ state, dispatch }) {
               num={i + 1}
               onClick={() => dispatch({ type: 'editLine', payload: { id: l.id } })}
             >
-              <FoodArt id={item.id} label={item.name} />
+              <FoodArt id={item.id} label={itemName(item, lang)} />
               <span className="grow">
                 <strong>
-                  {l.qty} × {item.name}
+                  {l.qty} × {itemName(item, lang)}
                 </strong>
-                {isMain(item) && (
-                  <small>{l.set ? 'Set with fries and a drink' : 'Ala carte'}</small>
-                )}
+                {isMain(item) && <small>{l.set ? t('setWith') : t('alaCarte')}</small>}
                 <b>{money(lineTotal(l))}</b>
               </span>
               <span className="change">
-                <IconPencil size={36} /> Change
+                <IconPencil size={36} /> {t('change')}
               </span>
             </Btn>
           );
         })}
-        {!n && <p className="lead">Your order is empty.</p>}
+        {!n && <p className="lead">{t('orderEmpty')}</p>}
       </div>
       {pages > 1 && (
         <div className="pager">
           <Btn
             kind="round"
-            aria-label="Previous page"
+            aria-label={t('previousPage')}
             disabled={page === 0}
             onClick={() => dispatch({ type: 'prevPage' })}
           >
             <IconChevronLeft size={56} />
           </Btn>
-          <GestureTag Icon={IconHandStop}>Open palm for next page</GestureTag>
+          <GestureTag Icon={IconHandStop}>{t('palmNextPage')}</GestureTag>
           <Btn
             kind="round"
-            aria-label="Next page"
+            aria-label={t('nextPage')}
             disabled={page >= pages - 1}
             onClick={() => dispatch({ type: 'nextPage' })}
           >
@@ -720,16 +746,16 @@ function Review({ state, dispatch }) {
       )}
       <div className="total">
         <span>
-          Total · {n} {n === 1 ? 'item' : 'items'}
+          {t('total')} · {t('items', { n })}
         </span>
         <strong>{money(cartTotal(state.cart))}</strong>
       </div>
       <div className="actions">
         <BackBtn state={state} dispatch={dispatch}>
-          More food
+          {t('moreFood')}
         </BackBtn>
         <Btn kind="primary grow" disabled={!n} onClick={() => dispatch({ type: 'confirm' })}>
-          Place order <HoldTag show={state.gestureOn} />
+          {t('placeOrder')} <HoldTag show={state.gestureOn} />
         </Btn>
       </div>
     </section>
@@ -738,20 +764,21 @@ function Review({ state, dispatch }) {
 
 // Second step before paying. Survey respondents trusted gestures least for confirming a purchase.
 function Confirm({ state, dispatch }) {
+  const { t } = useLang();
   return (
     <section className="screen center">
       <div className="panel">
-        <span className="eyebrow">Step 2 of 2</span>
-        <h1>Ready to pay?</h1>
+        <span className="eyebrow">{t('step2of2')}</span>
+        <h1>{t('readyToPay')}</h1>
         <p className="big-money">{money(cartTotal(state.cart))}</p>
-        <p className="lead">You can still change your order.</p>
+        <p className="lead">{t('stillChange')}</p>
       </div>
       <div className="stack">
         <Btn kind="primary xl" onClick={() => dispatch({ type: 'confirm' })}>
-          <IconCheck size={56} /> Yes, go to payment <HoldTag show={state.gestureOn} />
+          <IconCheck size={56} /> {t('yesPayment')} <HoldTag show={state.gestureOn} />
         </Btn>
         <Btn kind="secondary xl" onClick={() => dispatch({ type: 'back' })}>
-          No, change my order <HoldTag show={state.gestureOn} gesture="thumbs_down" />
+          {t('noChange')} <HoldTag show={state.gestureOn} gesture="thumbs_down" />
         </Btn>
       </div>
     </section>
@@ -760,6 +787,7 @@ function Confirm({ state, dispatch }) {
 
 // Payment is simulated in the prototype
 function Payment({ state, dispatch }) {
+  const { t } = useLang();
   useEffect(() => {
     if (!state.payMethod) return undefined;
     const t = setTimeout(
@@ -772,18 +800,14 @@ function Payment({ state, dispatch }) {
   if (state.payMethod) {
     return (
       <section className="screen center">
-        <h1>
-          {state.payMethod === 'card'
-            ? 'Tap your card or phone on the reader below'
-            : 'Sending your order…'}
-        </h1>
+        <h1>{state.payMethod === 'card' ? t('tapCard') : t('sending')}</h1>
         <p className="big-money">{money(cartTotal(state.cart))}</p>
       </section>
     );
   }
   return (
     <section className="screen center">
-      <h1>How would you like to pay?</h1>
+      <h1>{t('howPay')}</h1>
       <p className="big-money">{money(cartTotal(state.cart))}</p>
       <div className="pay-options">
         <Btn
@@ -792,8 +816,8 @@ function Payment({ state, dispatch }) {
           onClick={() => dispatch({ type: 'pay', payload: { method: 'card' } })}
         >
           <IconCreditCard size={120} stroke={1.5} />
-          <strong>Card or e-wallet</strong>
-          Pay here on the reader
+          <strong>{t('cardEwallet')}</strong>
+          {t('payHere')}
         </Btn>
         <Btn
           kind="pay"
@@ -801,8 +825,8 @@ function Payment({ state, dispatch }) {
           onClick={() => dispatch({ type: 'pay', payload: { method: 'counter' } })}
         >
           <IconCash size={120} stroke={1.5} />
-          <strong>Pay at counter</strong>
-          Cash or card with staff
+          <strong>{t('payCounter')}</strong>
+          {t('cashCard')}
         </Btn>
       </div>
       <div className="actions">
@@ -814,6 +838,7 @@ function Payment({ state, dispatch }) {
 
 // Order number is visual only, so no one needs to hear it called
 function Done({ state, dispatch }) {
+  const { t } = useLang();
   const [left, setLeft] = useState(CONFIG.DONE_RESET_MS / 1000);
   useEffect(() => {
     const t = setInterval(() => setLeft((s) => s - 1), 1000);
@@ -827,23 +852,18 @@ function Done({ state, dispatch }) {
       <span className="badge-icon done">
         <IconCheck size={120} stroke={3} />
       </span>
-      <h1>Order placed</h1>
-      <p className="lead">Your order number is</p>
+      <h1>{t('orderPlaced')}</h1>
+      <p className="lead">{t('yourNumber')}</p>
       <p className="order-no">{state.orderNo}</p>
-      <p className="lead">
-        {state.payMethod === 'counter'
-          ? 'Pay at the counter, then watch the screen above it for your number.'
-          : 'Watch the screen above the counter. Your number lights up when your food is ready.'}
-      </p>
-      <Btn onClick={() => dispatch({ type: 'reset' })}>
-        Finish · back to start in {Math.max(0, left)} s
-      </Btn>
+      <p className="lead">{state.payMethod === 'counter' ? t('doneCounter') : t('doneCard')}</p>
+      <Btn onClick={() => dispatch({ type: 'reset' })}>{t('finish', { s: Math.max(0, left) })}</Btn>
     </section>
   );
 }
 
 const SCREENS = {
   welcome: Welcome,
+  language: Language,
   consent: Consent,
   guide: Guide,
   menu: Menu,

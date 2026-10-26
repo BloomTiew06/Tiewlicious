@@ -85,24 +85,23 @@ export function useGestures({ on, dispatch, kioskRef, screenKey }) {
       if (n) {
         const el = box(n);
         if (el && !el.disabled) select({ zone, focus: n });
-        else gesture('notice', { text: `There is no ${n} to choose here` });
+        else gesture('notice', { key: 'noNumber', vars: { n } });
         return;
       }
       if (token === 'fist') {
         if (!kiosk?.querySelector('[data-zone="cat"]'))
-          return gesture('notice', { text: 'Make a fist on the menu to change category' });
+          return gesture('notice', { key: 'fistOnMenu' });
         return select({ zone: zone === 'cat' ? 'main' : 'cat', focus: null });
       }
       if (token === 'thumbs_up') {
         if (focus == null) {
-          if (zone === 'cat')
-            return gesture('notice', { text: 'Show a number to pick a category' });
+          if (zone === 'cat') return gesture('notice', { key: 'showNumberCategory' });
           return gesture('confirm');
         }
         const el = box(focus);
         if (!el || el.disabled) {
           select({ zone, focus: null });
-          return gesture('notice', { text: 'That option is not available' });
+          return gesture('notice', { key: 'notAvailable' });
         }
         // + and − stay highlighted so thumbs up can press them again
         const keep = el.hasAttribute('data-repeat');
