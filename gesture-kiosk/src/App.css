@@ -1,5 +1,4 @@
-/* Sizes are in px for a 1080 x 1920 kiosk screen. App.jsx scales the whole
-   screen to fit the browser window, so the numbers match the Figma frames. */
+/* Sizes are in px for a 1080 x 1920 kiosk screen. App.jsx scales the whole screen to fit the browser window. */
 :root {
   --ink: #1d1a17;
   --muted: #5f5850;
@@ -24,20 +23,21 @@ body {
   font-family: var(--font);
 }
 
+/* the kiosk screen sits in the middle of the window as a device screen: a dark bezel with space
+   all round (the margin is MARGIN in App.jsx) */
 .stage {
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 16px;
-  gap: 12px;
+  height: 100vh;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
 }
 .frame {
   position: relative;
   overflow: hidden;
-  border-radius: 12px;
-  box-shadow: 0 0 0 8px #0e0d0c;
-  flex: none;
+  border-radius: 14px;
+  box-shadow:
+    0 0 0 10px #0e0d0c,
+    0 18px 40px 12px rgba(0, 0, 0, 0.45);
 }
 
 /* ---------- kiosk shell ---------- */
@@ -419,13 +419,35 @@ body {
   font-size: 28px;
 }
 .guide li strong {
-  display: block;
   color: var(--ink);
-  font-size: 38px;
+  font-size: 46px;
+}
+/* the number badges as they appear on the boxes */
+.guide-nums {
+  margin-left: auto;
+  display: flex;
+  gap: 10px;
+}
+.guide-nums b {
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--paper);
+  color: var(--pandan);
+  border: 4px solid var(--pandan);
+  font-size: 32px;
+  font-weight: 800;
+}
+.guide-icon b {
+  font-size: 46px;
+  font-weight: 800;
+  white-space: nowrap;
 }
 .guide-icon {
-  width: 108px;
-  height: 108px;
+  width: 128px;
+  height: 128px;
   flex: none;
   border-radius: 28px;
   display: grid;
@@ -512,45 +534,12 @@ body {
   border-radius: 32px;
   white-space: normal;
   text-align: center;
+  font-size: 40px;
 }
 .btn.card .art {
   width: 300px;
   height: 300px;
 }
-.btn.card {
-  font-size: 40px;
-}
-/* 8 per page: 2 columns x 4 rows, smaller cards */
-.grid.mid {
-  gap: 32px;
-}
-.grid.mid .btn.card {
-  font-size: 34px;
-  gap: 6px;
-  padding: 14px;
-}
-.grid.mid .btn.card .art {
-  width: 170px;
-  height: 170px;
-}
-/* rows are set in App.jsx from PER_PAGE */
-.grid.dense {
-  gap: 28px 32px;
-}
-.grid.dense .btn.card {
-  font-size: 30px;
-  gap: 4px;
-  padding: 10px 14px;
-  border-radius: 26px;
-}
-.grid.dense .btn.card .art {
-  width: 110px;
-  height: 110px;
-}
-.grid.dense .card-name {
-  font-size: 30px;
-}
-
 /* fist: numbers move to the category rail */
 .btn.cat .num {
   top: 4px;
@@ -799,17 +788,14 @@ output {
   color: var(--muted);
 }
 .hint-does {
-  font-size: 22px;
+  font-size: 24px;
   font-weight: 800;
   color: var(--pandan);
   text-wrap: balance;
 }
-.hint.unused {
+/* not used on this screen: faint picture, name still readable, no action text */
+.hint.unused .hint-icon {
   opacity: 0.4;
-}
-.hint.unused .hint-does {
-  font-weight: 700;
-  color: var(--muted);
 }
 
 .cam-preview {
@@ -882,6 +868,10 @@ output {
 }
 .cam-preview.seen .cam-status {
   background: var(--pandan);
+}
+/* hand in the box, but the sign is not one the kiosk can read */
+.cam-preview.seen .cam-status.unclear {
+  background: rgba(110, 70, 0, 0.85);
 }
 .cam-waiting {
   position: absolute;

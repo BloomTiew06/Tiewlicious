@@ -15,6 +15,9 @@ import { CONFIG } from './kiosk.js';
 //   thumbs down        -> clears the highlight, or goes back
 //   fist               -> moves the numbers to the food categories (fist again to come back)
 //   open palm          -> next page (wraps to page 1); in category mode it is the number 5
+// Keep holding thumbs up, thumbs down or open palm to do it again (CONFIG.REPEAT_MS): the ring
+// refills, and the gesture fires again when it is full. + and − repeat faster (STEP_REPEAT_MS).
+// The same sign as the last action (thumbs up, then thumbs up again) needs CONFIG.SAME_AGAIN_MS.
 
 export const GESTURES = {
   thumbs_up: 'confirm',
@@ -23,9 +26,12 @@ export const GESTURES = {
   open_palm: 'page',
 };
 
-// Number signs, using HaGRID class names. 2 and 3 each have two classes
-// because people sign them in two ways.
-export const NUMBERS = { one: 1, peace: 2, two_up: 2, three: 3, three2: 3, four: 4 };
+// Number signs, as the recogniser names them (gesture_server.py sends "two" as "peace").
+export const NUMBERS = { one: 1, peace: 2, three: 3, four: 4 };
+
+// Gestures that keep firing while held. Not fist (it toggles, so repeats would flip back and
+// forth) and not numbers (highlighting the same box again does nothing).
+const REPEATS = new Set(['thumbs_up', 'thumbs_down', 'open_palm']);
 
 // Lets a gesture "press" be logged as a gesture instead of a touch.
 let viaGesture = false;
@@ -33,7 +39,7 @@ export const inputSource = () => (viaGesture ? 'gesture' : 'touch');
 
 // One frame -> one token: a gesture name, or "n7" for the number 7.
 function readFrame(msg) {
-  const hands = msg.hands ?? (msg.hand ? [{ label: msg.label, confidence: msg.confidence }] : []);
+  const hands = msg.hands ?? [];
   const ok = hands.filter(
     (h) => (h.confidence ?? 1) >= CONFIG.MIN_CONFIDENCE && (GESTURES[h.label] || NUMBERS[h.label]),
   );
@@ -46,10 +52,19 @@ function readFrame(msg) {
 // Hand box [x, y, w, h] from 0 to 1 in the camera picture, if the pipeline sends one.
 const boxOf = (msg) => (msg.hands ?? []).find((h) => Array.isArray(h.box))?.box ?? null;
 const numberOf = (token) => (token && token[0] === 'n' ? Number(token.slice(1)) : null);
+// How long a new hold must last: numbers are quick; the same sign as the last action takes longer.
+const holdTime = (s, token) => {
+  if (numberOf(token)) return CONFIG.NUMBER_MS;
+  return token === s.lastFired ? CONFIG.SAME_AGAIN_MS : CONFIG.HOLD_MS;
+};
+// The numbered box n in a zone ("main" or "cat"), if it is on screen.
+const boxEl = (kiosk, zone, n) => kiosk?.querySelector(`[data-zone="${zone}"][data-num="${n}"]`);
 
 const fresh = () => ({
-  hold: { token: null, start: 0, last: 0, fired: false },
+  hold: { token: null, start: 0, last: 0, fired: false, firedAt: 0 },
   seen: 0,
+  read: null, // what the last frame with a hand was read as: a token, or "unclear"
+  lastFired: null, // the sign of the last action
   box: null,
   boxAt: 0,
   active: Date.now(),
@@ -72,12 +87,25 @@ export function useGestures({ on, dispatch, kioskRef, screenKey }) {
   }, []);
   useEffect(() => select({ zone: 'main', focus: null }), [screenKey, on, select]);
 
+  // How long a held gesture waits after firing before it fires again (null = it does not repeat).
+  const repeatAfter = useCallback(
+    (token) => {
+      if (!CONFIG.REPEAT_MS || !REPEATS.has(token)) return null;
+      const { zone, focus } = selRef.current;
+      const el = focus == null ? null : boxEl(kioskRef.current, zone, focus);
+      return token === 'thumbs_up' && el?.hasAttribute('data-repeat')
+        ? CONFIG.STEP_REPEAT_MS
+        : CONFIG.REPEAT_MS;
+    },
+    [kioskRef],
+  );
+
   // What a completed gesture does on the current screen.
   const act = useCallback(
     (token) => {
       const { zone, focus } = selRef.current;
       const kiosk = kioskRef.current;
-      const box = (n) => kiosk?.querySelector(`[data-zone="${zone}"][data-num="${n}"]`);
+      const box = (n) => boxEl(kiosk, zone, n);
       const gesture = (type, payload) => dispatch({ type, payload, source: 'gesture' });
 
       // in category mode the open palm counts as 5 (there are 5 categories)
@@ -111,7 +139,9 @@ export function useGestures({ on, dispatch, kioskRef, screenKey }) {
         } finally {
           viaGesture = false;
         }
-        if (!keep) select({ zone: selRef.current.zone, focus: null });
+        // a category press always takes the numbers back to the food, even when it is the category
+        // already shown (the screen does not change then, so nothing else would switch them back)
+        if (!keep) select({ zone: zone === 'cat' ? 'main' : selRef.current.zone, focus: null });
         return;
       }
       if (token === 'thumbs_down') {
@@ -135,7 +165,10 @@ export function useGestures({ on, dispatch, kioskRef, screenKey }) {
       }
       if (msg.type !== 'frame') return;
       const { seen, token } = readFrame(msg);
-      if (seen) s.seen = now;
+      if (seen) {
+        s.seen = now;
+        s.read = token ?? 'unclear'; // hand in view but no gesture the kiosk knows
+      }
       const box = boxOf(msg);
       if (box) {
         s.box = box;
@@ -147,13 +180,21 @@ export function useGestures({ on, dispatch, kioskRef, screenKey }) {
       if (h.token !== token || now - h.last > CONFIG.FRAME_GAP_MS)
         s.hold = { token, start: now, last: now, fired: false };
       else h.last = now;
-      const need = numberOf(token) ? CONFIG.NUMBER_MS : CONFIG.HOLD_MS;
+      const need = holdTime(s, token);
       if (!s.hold.fired && now - s.hold.start >= need) {
-        s.hold.fired = true; // one action per hold
+        s.hold.fired = true;
+        s.hold.firedAt = now;
+        s.lastFired = token;
         act(token);
+      } else if (s.hold.fired) {
+        const again = repeatAfter(token); // still held after firing: press again once the ring refills
+        if (again != null && now - s.hold.firedAt >= again) {
+          s.hold.firedAt = now;
+          act(token);
+        }
       }
     },
-    [on, act],
+    [on, act, repeatAfter],
   );
 
   // Every frame: hold progress for the gesture bar and the inactivity timer.
@@ -171,7 +212,15 @@ export function useGestures({ on, dispatch, kioskRef, screenKey }) {
       const now = performance.now();
       const holding = s.hold.token && now - s.hold.last < CONFIG.FRAME_GAP_MS;
       const n = holding ? numberOf(s.hold.token) : null;
-      const need = n ? CONFIG.NUMBER_MS : CONFIG.HOLD_MS;
+      const need = holding ? holdTime(s, s.hold.token) : CONFIG.HOLD_MS;
+      // after firing, the ring shows the time to the next repeat (full when it does not repeat)
+      const again = holding && s.hold.fired ? repeatAfter(s.hold.token) : null;
+      const filled =
+        again != null
+          ? (now - s.hold.firedAt) / again
+          : s.hold.fired
+            ? 1
+            : (now - s.hold.start) / need;
 
       const left = CONFIG.INACTIVITY_MS - (Date.now() - s.active);
       if (left <= 0 && !s.timedOut) {
@@ -179,11 +228,14 @@ export function useGestures({ on, dispatch, kioskRef, screenKey }) {
         dispatch({ type: 'timeout', source: 'system' });
       }
 
+      const hand = now - s.seen < 600;
       const next = {
-        hand: now - s.seen < 600,
+        hand,
+        // shown on the camera view so people can tell whether their sign is being read
+        seenAs: hand ? s.read : null,
         hold: holding ? (n ? 'number' : s.hold.token) : null,
         shownNumber: n,
-        progress: holding ? Math.round(Math.min(1, (now - s.hold.start) / need) * 40) / 40 : 0,
+        progress: holding ? Math.round(Math.min(1, filled) * 40) / 40 : 0,
         warn: left <= CONFIG.WARNING_MS && left > 0 ? Math.ceil(left / 1000) : null,
         box: s.box && now - s.boxAt < 400 ? s.box.map((v) => Math.round(v * 100) / 100) : null,
       };
@@ -196,7 +248,7 @@ export function useGestures({ on, dispatch, kioskRef, screenKey }) {
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [on, dispatch]);
+  }, [on, dispatch, repeatAfter]);
 
   // Connection to the Python recogniser. The camera only runs while gestures are on.
   useEffect(() => {

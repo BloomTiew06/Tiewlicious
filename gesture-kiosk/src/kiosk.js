@@ -4,6 +4,13 @@ export const CONFIG = {
   HOLD_MS: 1000, // thumbs up, thumbs down and open palm must be held 1 s
   NUMBER_MS: 500, // a number sign held 0.5 s highlights that box
   FRAME_GAP_MS: 250, // a hold ends if no frame arrives within this gap
+  // The same sign twice in a row (thumbs up, then thumbs up again) needs a 2 s hold, not 1 s, so a
+  // hand that is still up after the first action does not trigger a second one by mistake.
+  SAME_AGAIN_MS: 2000,
+  // Keep holding to press again (thumbs up, thumbs down, open palm): the ring refills and the same
+  // gesture fires again after REPEAT_MS. 0 = one action per hold (lower the hand to go again).
+  REPEAT_MS: 2000,
+  STEP_REPEAT_MS: 600, // faster repeat while a + or − box is highlighted (quantity)
   MIN_CONFIDENCE: 0.8, // weaker predictions are ignored, not guessed
   WS_URL: 'ws://localhost:8765', // Python recogniser (MediaPipe, CNN, Decision Tree)
   DONE_RESET_MS: 20000,
@@ -20,135 +27,40 @@ export const CATEGORIES = [
   { id: 'desserts', name: 'Desserts', icon: 'e1' },
 ];
 
+// [id, name, price, description]. The first letter of the id is the category (CATEGORIES icon).
 export const ITEMS = [
-  {
-    id: 'b1',
-    cat: 'burgers',
-    name: 'Classic Beef Burger',
-    price: 12.9,
-    desc: 'Beef patty, cheddar, lettuce, tomato and house sauce.',
-  },
-  {
-    id: 'b2',
-    cat: 'burgers',
-    name: 'Double Ayam Burger',
-    price: 14.9,
-    desc: 'Two crispy chicken fillets, mayo and pickles.',
-  },
-  {
-    id: 'b3',
-    cat: 'burgers',
-    name: 'Sambal Fish Burger',
-    price: 11.9,
-    desc: 'Battered fish fillet with mild sambal and slaw.',
-  },
-  {
-    id: 'b4',
-    cat: 'burgers',
-    name: 'Satay Beef Burger',
-    price: 14.5,
-    desc: 'Beef patty with peanut satay sauce and cucumber.',
-  },
-  {
-    id: 'b5',
-    cat: 'burgers',
-    name: 'Mushroom Swiss',
-    price: 13.9,
-    desc: 'Beef patty, mushrooms and Swiss cheese.',
-  },
-  {
-    id: 'b6',
-    cat: 'burgers',
-    name: 'Veggie Burger',
-    price: 10.9,
-    desc: 'Chickpea patty, lettuce and garlic mayo.',
-  },
-  {
-    id: 'b7',
-    cat: 'burgers',
-    name: 'Cheesy Chicken',
-    price: 11.5,
-    desc: 'Grilled chicken with double cheese.',
-  },
-  {
-    id: 'b8',
-    cat: 'burgers',
-    name: 'Rendang Beef Burger',
-    price: 15.9,
-    desc: 'Beef patty with spicy rendang sauce.',
-  },
-  {
-    id: 'b9',
-    cat: 'burgers',
-    name: 'BBQ Chicken Burger',
-    price: 12.5,
-    desc: 'Grilled chicken, BBQ sauce and onion rings.',
-  },
-  {
-    id: 'b10',
-    cat: 'burgers',
-    name: 'Mini Burger',
-    price: 7.9,
-    desc: 'Small beef patty and ketchup. A good kids size.',
-  },
-  {
-    id: 'c1',
-    cat: 'chicken',
-    name: 'Fried Chicken 2 pc',
-    price: 13.5,
-    desc: 'Two pieces of crispy fried chicken.',
-  },
-  {
-    id: 'c2',
-    cat: 'chicken',
-    name: 'Spicy Wings 6 pc',
-    price: 12.9,
-    desc: 'Six wings in a spicy glaze.',
-  },
-  {
-    id: 'c3',
-    cat: 'chicken',
-    name: 'Nuggets 9 pc',
-    price: 11.0,
-    desc: 'Nine nuggets with chilli or BBQ dip.',
-  },
-  {
-    id: 'c4',
-    cat: 'chicken',
-    name: 'Chicken Rice Bowl',
-    price: 12.5,
-    desc: 'Chicken strips on fragrant rice with sambal.',
-  },
-  { id: 's1', cat: 'sides', name: 'Fries', price: 5.5, desc: 'Golden fries, lightly salted.' },
-  { id: 's2', cat: 'sides', name: 'Curly Fries', price: 6.5, desc: 'Seasoned curly fries.' },
-  { id: 's3', cat: 'sides', name: 'Coleslaw', price: 4.5, desc: 'Creamy cabbage and carrot slaw.' },
-  { id: 's4', cat: 'sides', name: 'Corn Cup', price: 4.9, desc: 'Sweet corn with butter.' },
-  { id: 'd1', cat: 'drinks', name: 'Iced Milo', price: 5.9, desc: 'Chilled chocolate malt drink.' },
-  { id: 'd2', cat: 'drinks', name: 'Teh Tarik', price: 4.9, desc: 'Pulled milk tea, hot or iced.' },
-  { id: 'd3', cat: 'drinks', name: 'Iced Lemon Tea', price: 4.5, desc: 'Black tea with lemon.' },
-  { id: 'd4', cat: 'drinks', name: 'Mineral Water', price: 2.5, desc: '500 ml bottle.' },
-  {
-    id: 'e1',
-    cat: 'desserts',
-    name: 'Chocolate Sundae',
-    price: 4.5,
-    desc: 'Soft serve with chocolate sauce.',
-  },
-  {
-    id: 'e2',
-    cat: 'desserts',
-    name: 'Apple Pie',
-    price: 4.9,
-    desc: 'Warm apple pie in a crisp shell.',
-  },
-  {
-    id: 'e3',
-    cat: 'desserts',
-    name: 'Cendol Float',
-    price: 6.5,
-    desc: 'Gula melaka soft serve with cendol.',
-  },
-];
+  ['b1', 'Classic Beef Burger', 12.9, 'Beef patty, cheddar, lettuce, tomato and house sauce.'],
+  ['b2', 'Double Ayam Burger', 14.9, 'Two crispy chicken fillets, mayo and pickles.'],
+  ['b3', 'Sambal Fish Burger', 11.9, 'Battered fish fillet with mild sambal and slaw.'],
+  ['b4', 'Satay Beef Burger', 14.5, 'Beef patty with peanut satay sauce and cucumber.'],
+  ['b5', 'Mushroom Swiss', 13.9, 'Beef patty, mushrooms and Swiss cheese.'],
+  ['b6', 'Veggie Burger', 10.9, 'Chickpea patty, lettuce and garlic mayo.'],
+  ['b7', 'Cheesy Chicken', 11.5, 'Grilled chicken with double cheese.'],
+  ['b8', 'Rendang Beef Burger', 15.9, 'Beef patty with spicy rendang sauce.'],
+  ['b9', 'BBQ Chicken Burger', 12.5, 'Grilled chicken, BBQ sauce and onion rings.'],
+  ['b10', 'Mini Burger', 7.9, 'Small beef patty and ketchup. A good kids size.'],
+  ['c1', 'Fried Chicken 2 pc', 13.5, 'Two pieces of crispy fried chicken.'],
+  ['c2', 'Spicy Wings 6 pc', 12.9, 'Six wings in a spicy glaze.'],
+  ['c3', 'Nuggets 9 pc', 11.0, 'Nine nuggets with chilli or BBQ dip.'],
+  ['c4', 'Chicken Rice Bowl', 12.5, 'Chicken strips on fragrant rice with sambal.'],
+  ['s1', 'Fries', 5.5, 'Golden fries, lightly salted.'],
+  ['s2', 'Curly Fries', 6.5, 'Seasoned curly fries.'],
+  ['s3', 'Coleslaw', 4.5, 'Creamy cabbage and carrot slaw.'],
+  ['s4', 'Corn Cup', 4.9, 'Sweet corn with butter.'],
+  ['d1', 'Iced Milo', 5.9, 'Chilled chocolate malt drink.'],
+  ['d2', 'Teh Tarik', 4.9, 'Pulled milk tea, hot or iced.'],
+  ['d3', 'Iced Lemon Tea', 4.5, 'Black tea with lemon.'],
+  ['d4', 'Mineral Water', 2.5, '500 ml bottle.'],
+  ['e1', 'Chocolate Sundae', 4.5, 'Soft serve with chocolate sauce.'],
+  ['e2', 'Apple Pie', 4.9, 'Warm apple pie in a crisp shell.'],
+  ['e3', 'Cendol Float', 6.5, 'Gula melaka soft serve with cendol.'],
+].map(([id, name, price, desc]) => ({
+  id,
+  cat: CATEGORIES.find((c) => c.icon[0] === id[0]).id,
+  name,
+  price,
+  desc,
+}));
 
 export const itemById = (id) => ITEMS.find((i) => i.id === id);
 export const isMain = (item) => item.cat === 'burgers' || item.cat === 'chicken';

@@ -1,5 +1,4 @@
 // All text the customer sees, in English, Bahasa Melayu and Chinese.
-// t('key', { var: value }) fills in {var} placeholders.
 
 export const LANGS = [
   { id: 'en', name: 'English', hint: 'Continue in English' },
@@ -40,7 +39,6 @@ const TEXT = {
   g_thumbs_down: { en: 'Thumbs down', ms: 'Ibu jari ke bawah', zh: '拇指向下' },
   g_fist: { en: 'Fist', ms: 'Penumbuk', zh: '握拳' },
   g_open_palm: { en: 'Open palm', ms: 'Tapak tangan', zh: '张开手掌' },
-  notUsed: { en: 'Not used here', ms: 'Tidak digunakan', zh: '此处不适用' },
   startOrdering: { en: 'Start ordering', ms: 'Mula memesan', zh: '开始点餐' },
   close: { en: 'Close', ms: 'Tutup', zh: '关闭' },
   pickFood: { en: 'Pick food', ms: 'Pilih makanan', zh: '选择食物' },
@@ -78,6 +76,7 @@ const TEXT = {
     zh: '正在连接摄像头…',
   },
   notRecorded: { en: 'Not recorded', ms: 'Tidak dirakam', zh: '不会录制' },
+  gestureUnclear: { en: 'Sign not clear', ms: 'Isyarat tidak jelas', zh: '手势不清楚' },
   holdHandBox: {
     en: 'Hold your hand in the box',
     ms: 'Letakkan tangan dalam kotak',
@@ -121,42 +120,17 @@ const TEXT = {
   changeLanguage: { en: 'Change language', ms: 'Tukar bahasa', zh: '更改语言' },
 
   // gesture guide
-  guideTitle: { en: 'How to use gestures', ms: 'Cara guna gerak isyarat', zh: '如何使用手势' },
+  guideTitle: { en: 'Use hand signs', ms: 'Guna isyarat tangan', zh: '使用手势' },
   guideLead: {
-    en: 'Hold your hand about an arm’s length from the screen.',
-    ms: 'Letakkan tangan kira-kira sepanjang lengan dari skrin.',
-    zh: '请将手放在离屏幕约一臂远的位置。',
+    en: 'Hold a sign still for 1 second, an arm’s length from the screen.',
+    ms: 'Tahan isyarat selama 1 saat, sejauh satu lengan dari skrin.',
+    zh: '在离屏幕一臂远处，保持手势 1 秒。',
   },
   guide_number: { en: 'Highlight a box', ms: 'Serlahkan kotak', zh: '选中方框' },
-  guide_number_how: {
-    en: 'Show 1, 2, 3 or 4 fingers. Each box has its number in the corner',
-    ms: 'Tunjukkan 1, 2, 3 atau 4 jari. Setiap kotak ada nombor di sudutnya',
-    zh: '伸出 1、2、3 或 4 根手指。每个方框的角落都有编号',
-  },
-  guide_thumbs_up: { en: 'Press it', ms: 'Tekan', zh: '确认选择' },
-  guide_thumbs_up_how: {
-    en: 'Hold a thumbs up for 1 second. With nothing highlighted it presses the main button',
-    ms: 'Tahan ibu jari ke atas selama 1 saat. Jika tiada kotak diserlahkan, butang utama ditekan',
-    zh: '竖起拇指保持 1 秒。如果没有选中方框，则按下主按钮',
-  },
+  guide_thumbs_up: { en: 'Confirm / Yes', ms: 'Sahkan / Ya', zh: '确认 / 是' },
   guide_thumbs_down: { en: 'Cancel or go back', ms: 'Batal atau kembali', zh: '取消或返回' },
-  guide_thumbs_down_how: {
-    en: 'Hold a thumbs down for 1 second. It clears the highlight first',
-    ms: 'Tahan ibu jari ke bawah selama 1 saat. Serlahan dibatalkan dahulu',
-    zh: '拇指向下保持 1 秒。会先取消选中',
-  },
   guide_fist: { en: 'Change food category', ms: 'Tukar kategori makanan', zh: '切换食物类别' },
-  guide_fist_how: {
-    en: 'Hold a fist for 1 second. The categories get numbers 1 to 5 (open palm is 5)',
-    ms: 'Tahan penumbuk selama 1 saat. Kategori diberi nombor 1 hingga 5 (tapak tangan ialah 5)',
-    zh: '握拳保持 1 秒。类别会显示编号 1 至 5（张开手掌为 5）',
-  },
-  guide_open_palm: { en: 'More food', ms: 'Lebih banyak makanan', zh: '更多食物' },
-  guide_open_palm_how: {
-    en: 'Hold an open palm for 1 second for the next page. After the last page it goes back to page 1',
-    ms: 'Tahan tapak tangan selama 1 saat untuk halaman seterusnya. Selepas halaman terakhir, ia kembali ke halaman 1',
-    zh: '张开手掌保持 1 秒翻到下一页。最后一页之后会回到第 1 页',
-  },
+  guide_open_palm: { en: 'Next page', ms: 'Halaman seterusnya', zh: '下一页' },
   backToMyOrder: { en: 'Back to my order', ms: 'Kembali ke pesanan', zh: '返回我的订单' },
 
   // menu and item

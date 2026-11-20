@@ -20,7 +20,6 @@ import {
   IconHandFinger,
   IconHandGrab,
   IconHandStop,
-  IconHandTwoFingers,
   IconHelpCircle,
   IconLanguage,
   IconMinus,
@@ -56,9 +55,9 @@ const W = 1080; // kiosk screen size, same as the Figma frames
 const H = 1920;
 
 // Gestures in the order the guide and the bottom bar list them.
-// Their text lives in i18n.js as guide_<key> and guide_<key>_how.
+// Their action text lives in i18n.js as guide_<key>. Numbers have no hand picture: they show 1–4.
 const GUIDE = [
-  { key: 'number', Icon: IconHandTwoFingers },
+  { key: 'number', Icon: null },
   { key: 'thumbs_up', Icon: IconThumbUp },
   { key: 'thumbs_down', Icon: IconThumbDown },
   { key: 'fist', Icon: IconHandGrab },
@@ -66,10 +65,8 @@ const GUIDE = [
 ];
 const ICON = Object.fromEntries(GUIDE.map((g) => [g.key, g.Icon]));
 
-// Bottom reference: all five gestures are always listed in this order, with
-// what each one does on the current screen. [text key, text key while a box is highlighted]
-// A gesture with no text does nothing on that screen and is shown faded.
-const GESTURE_ORDER = ['number', 'thumbs_up', 'thumbs_down', 'fist', 'open_palm'];
+// Bottom bar: all five gestures in the GUIDE order, with what each one does on the current screen.
+// [text key, text key while a box is highlighted]. No text: the gesture does nothing there (faded).
 const HINTS = {
   guide: { thumbs_up: ['startOrdering'], thumbs_down: ['close'] },
   menu: {
@@ -156,8 +153,12 @@ export default function App() {
   );
 }
 
+// The 1080 x 1920 kiosk screen scaled to the largest size that fits the window with a margin
+// all round, so it shows as a device screen (dark bezel) in the middle of the window.
+const MARGIN = 40; // px on each side: bezel (App.css .frame) plus space around it
 function useFitScale() {
-  const fit = () => Math.min((window.innerWidth - 32) / W, (window.innerHeight - 40) / H, 1);
+  const fit = () =>
+    Math.min((window.innerWidth - 2 * MARGIN) / W, (window.innerHeight - 2 * MARGIN) / H);
   const [scale, setScale] = useState(fit);
   useEffect(() => {
     const onResize = () => setScale(fit());
@@ -269,12 +270,11 @@ function GestureBar({ screen, g }) {
     <div className="dock">
       <CameraPreview g={g} />
       <div className="dock-hints">
-        {GESTURE_ORDER.map((key) => {
+        {GUIDE.map(({ key, Icon }) => {
           const [idle = '', focused] = hints[key] ?? [];
           const textKey = g.focus != null && focused ? focused : idle;
           const text = textKey ? t(textKey) : '';
           const active = g.hold === key;
-          const Icon = ICON[key];
           return (
             <div key={key} className={`hint ${active ? 'active' : ''} ${text ? '' : 'unused'}`}>
               <span className="hint-icon">
@@ -282,7 +282,7 @@ function GestureBar({ screen, g }) {
                 {active && <Ring progress={g.progress} size={76} stroke={6} />}
               </span>
               <span className="hint-name">{t(`g_${key}`)}</span>
-              <span className="hint-does">{text || t('notUsed')}</span>
+              {text && <span className="hint-does">{text}</span>}
             </div>
           );
         })}
@@ -297,6 +297,9 @@ function GestureBar({ screen, g }) {
 function CameraPreview({ g }) {
   const { t } = useLang();
   const waiting = !g.connected || !g.preview;
+  const unclear = g.hand && g.seenAs === 'unclear';
+  // "n3" -> "3", "thumbs_up" -> "Thumbs up"
+  const seenName = g.seenAs?.[0] === 'n' ? g.seenAs.slice(1) : g.seenAs && t(`g_${g.seenAs}`);
   return (
     <div
       className={`cam-preview ${g.hand ? 'seen' : ''} ${waiting ? 'waiting' : ''}`}
@@ -329,13 +332,15 @@ function CameraPreview({ g }) {
         <IconCamera size={18} /> {t('notRecorded')}
       </span>
       {!waiting && (
-        <span className="cam-status">
-          {g.hand ? (
-            <>
-              <IconCheck size={20} stroke={3} /> {t('handSeen')}
-            </>
-          ) : (
+        <span className={`cam-status ${unclear ? 'unclear' : ''}`} aria-live="polite">
+          {!g.hand ? (
             t('holdHandBox')
+          ) : unclear ? (
+            t('gestureUnclear')
+          ) : (
+            <>
+              <IconCheck size={20} stroke={3} /> {seenName || t('handSeen')}
+            </>
           )}
         </span>
       )}
@@ -392,6 +397,32 @@ function TimeoutBanner({ seconds }) {
         <strong>{t('timeoutTitle', { s: seconds })}</strong>
         {t('timeoutBody')}
       </div>
+    </div>
+  );
+}
+
+// Previous / next page buttons, with the open palm reminder between them
+function Pager({ page, pages, dispatch }) {
+  const { t } = useLang();
+  return (
+    <div className="pager">
+      <Btn
+        kind="round"
+        aria-label={t('previousPage')}
+        disabled={page === 0}
+        onClick={() => dispatch({ type: 'prevPage' })}
+      >
+        <IconChevronLeft size={56} />
+      </Btn>
+      <GestureTag Icon={IconHandStop}>{t('palmNextPage')}</GestureTag>
+      <Btn
+        kind="round"
+        aria-label={t('nextPage')}
+        disabled={page >= pages - 1}
+        onClick={() => dispatch({ type: 'nextPage' })}
+      >
+        <IconChevronRight size={56} />
+      </Btn>
     </div>
   );
 }
@@ -498,13 +529,17 @@ function Guide({ state, dispatch }) {
       <ul className="guide">
         {GUIDE.map(({ key, Icon }) => (
           <li key={key}>
-            <span className="guide-icon">
-              <Icon size={72} stroke={1.8} />
+            <span className="guide-icon" role="img" aria-label={t(`g_${key}`)}>
+              {Icon ? <Icon size={88} stroke={1.8} /> : <b>1–4</b>}
             </span>
-            <span>
-              <strong>{t(`guide_${key}`)}</strong>
-              {t(`guide_${key}_how`)}
-            </span>
+            <strong>{t(`guide_${key}`)}</strong>
+            {key === 'number' && (
+              <span className="guide-nums" aria-hidden="true">
+                {[1, 2, 3, 4].map((n) => (
+                  <b key={n}>{n}</b>
+                ))}
+              </span>
+            )}
           </li>
         ))}
       </ul>
@@ -551,11 +586,7 @@ function Menu({ state, dispatch }) {
           </h1>
           <span>{t('pageOf', { p: state.page + 1, n: pages })}</span>
         </div>
-        <div
-          className={`grid ${CONFIG.PER_PAGE > 6 ? 'dense' : CONFIG.PER_PAGE > 4 ? 'mid' : ''}`}
-          style={{ gridTemplateRows: `repeat(${Math.ceil(CONFIG.PER_PAGE / 2)}, minmax(0, 1fr))` }}
-          key={`${state.cat}${state.page}`}
-        >
+        <div className="grid" key={`${state.cat}${state.page}`}>
           {shown.map((item, i) => (
             <Btn
               key={item.id}
@@ -569,25 +600,7 @@ function Menu({ state, dispatch }) {
             </Btn>
           ))}
         </div>
-        <div className="pager">
-          <Btn
-            kind="round"
-            aria-label={t('previousPage')}
-            disabled={state.page === 0}
-            onClick={() => dispatch({ type: 'prevPage' })}
-          >
-            <IconChevronLeft size={56} />
-          </Btn>
-          <GestureTag Icon={IconHandStop}>{t('palmNextPage')}</GestureTag>
-          <Btn
-            kind="round"
-            aria-label={t('nextPage')}
-            disabled={state.page >= pages - 1}
-            onClick={() => dispatch({ type: 'nextPage' })}
-          >
-            <IconChevronRight size={56} />
-          </Btn>
-        </div>
+        <Pager page={state.page} pages={pages} dispatch={dispatch} />
       </div>
       <div className="cart-bar">
         <span>
@@ -612,7 +625,6 @@ function Item({ state, dispatch }) {
   const { t, lang } = useLang();
   const d = state.draft;
   const item = itemById(d.itemId);
-  const total = (item.price + (d.set ? CONFIG.SET_EXTRA : 0)) * d.qty;
   // number the boxes in screen order: meal options, then − and +
   let next = 1;
   const nums = {
@@ -678,7 +690,8 @@ function Item({ state, dispatch }) {
       <div className="actions">
         <BackBtn state={state} dispatch={dispatch} />
         <Btn kind="primary grow" onClick={() => dispatch({ type: 'confirm' })}>
-          {d.editId ? t('update') : t('add')} · {money(total)} <HoldTag show={state.gestureOn} />
+          {d.editId ? t('update') : t('add')} · {money(lineTotal(d))}{' '}
+          <HoldTag show={state.gestureOn} />
         </Btn>
       </div>
     </section>
@@ -723,27 +736,7 @@ function Review({ state, dispatch }) {
         })}
         {!n && <p className="lead">{t('orderEmpty')}</p>}
       </div>
-      {pages > 1 && (
-        <div className="pager">
-          <Btn
-            kind="round"
-            aria-label={t('previousPage')}
-            disabled={page === 0}
-            onClick={() => dispatch({ type: 'prevPage' })}
-          >
-            <IconChevronLeft size={56} />
-          </Btn>
-          <GestureTag Icon={IconHandStop}>{t('palmNextPage')}</GestureTag>
-          <Btn
-            kind="round"
-            aria-label={t('nextPage')}
-            disabled={page >= pages - 1}
-            onClick={() => dispatch({ type: 'nextPage' })}
-          >
-            <IconChevronRight size={56} />
-          </Btn>
-        </div>
-      )}
+      {pages > 1 && <Pager page={page} pages={pages} dispatch={dispatch} />}
       <div className="total">
         <span>
           {t('total')} · {t('items', { n })}
@@ -786,6 +779,10 @@ function Confirm({ state, dispatch }) {
 }
 
 // Payment is simulated in the prototype
+const PAY_METHODS = [
+  { method: 'card', Icon: IconCreditCard, title: 'cardEwallet', note: 'payHere' },
+  { method: 'counter', Icon: IconCash, title: 'payCounter', note: 'cashCard' },
+];
 function Payment({ state, dispatch }) {
   const { t } = useLang();
   useEffect(() => {
@@ -810,24 +807,18 @@ function Payment({ state, dispatch }) {
       <h1>{t('howPay')}</h1>
       <p className="big-money">{money(cartTotal(state.cart))}</p>
       <div className="pay-options">
-        <Btn
-          kind="pay"
-          num={1}
-          onClick={() => dispatch({ type: 'pay', payload: { method: 'card' } })}
-        >
-          <IconCreditCard size={120} stroke={1.5} />
-          <strong>{t('cardEwallet')}</strong>
-          {t('payHere')}
-        </Btn>
-        <Btn
-          kind="pay"
-          num={2}
-          onClick={() => dispatch({ type: 'pay', payload: { method: 'counter' } })}
-        >
-          <IconCash size={120} stroke={1.5} />
-          <strong>{t('payCounter')}</strong>
-          {t('cashCard')}
-        </Btn>
+        {PAY_METHODS.map(({ method, Icon, title, note }, i) => (
+          <Btn
+            key={method}
+            kind="pay"
+            num={i + 1}
+            onClick={() => dispatch({ type: 'pay', payload: { method } })}
+          >
+            <Icon size={120} stroke={1.5} />
+            <strong>{t(title)}</strong>
+            {t(note)}
+          </Btn>
+        ))}
       </div>
       <div className="actions">
         <BackBtn state={state} dispatch={dispatch} />

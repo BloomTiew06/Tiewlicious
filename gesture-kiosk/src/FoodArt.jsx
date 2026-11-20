@@ -3,7 +3,6 @@
 const C = {
   bun: '#E9A23B',
   bunShade: '#C9822A',
-  bunHi: '#F6C470',
   seed: '#FFF4D6',
   beef: '#6B3A26',
   beefDark: '#4E2818',
@@ -113,13 +112,6 @@ const LAYER = {
         <path
           d={`M${BL - 4} ${y + 52} C${BL - 4} ${y - 8} ${BR + 4} ${y - 8} ${BR + 4} ${y + 52} Z`}
           fill={C.bun}
-        />
-        <path
-          d={`M${BL + 18} ${y + 22} C${BL + 30} ${y + 6} ${BL + 60} ${y + 2} ${BL + 78} ${y + 4}`}
-          stroke={C.bunHi}
-          strokeWidth="6"
-          strokeLinecap="round"
-          fill="none"
         />
         {[
           [70, 18],
