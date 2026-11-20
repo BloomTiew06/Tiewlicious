@@ -1,19 +1,38 @@
 // All text the customer sees, in English, Bahasa Melayu and Chinese.
 
 export const LANGS = [
-  { id: 'en', name: 'English', hint: 'Continue in English' },
-  { id: 'ms', name: 'Bahasa Melayu', hint: 'Teruskan dalam Bahasa Melayu' },
-  { id: 'zh', name: '中文', hint: '以中文继续' },
+  { id: 'en', short: 'EN', name: 'English', hint: 'Continue in English' },
+  { id: 'ms', short: 'BM', name: 'Bahasa Melayu', hint: 'Teruskan dalam Bahasa Melayu' },
+  { id: 'zh', short: '中文', name: '中文', hint: '以中文继续' },
 ];
 
 const TEXT = {
   // top bar
-  connecting: { en: 'Connecting…', ms: 'Menyambung…', zh: '连接中…' },
-  handSeen: { en: 'Hand seen', ms: 'Tangan dikesan', zh: '已检测到手' },
-  showHand: { en: 'Show your hand', ms: 'Tunjukkan tangan', zh: '请举起手' },
-  gesturesOff: { en: 'Gestures off', ms: 'Gerak isyarat mati', zh: '手势已关闭' },
-  gestureRef: { en: 'Gesture Reference', ms: 'Panduan Isyarat', zh: '手势指南' },
+  gestureRef: { en: 'Gesture Guide', ms: 'Panduan Isyarat', zh: '手势指南' },
   activate: { en: 'Activate Gesture', ms: 'Aktifkan Isyarat', zh: '启用手势' },
+  cancelOrder: { en: 'Cancel order', ms: 'Batal pesanan', zh: '取消订单' },
+
+  // cancel order box
+  cancelTitle: { en: 'Cancel this order?', ms: 'Batalkan pesanan ini?', zh: '取消此订单？' },
+  cancelBody: {
+    en: 'Your {items} will be removed and the kiosk goes back to the start.',
+    ms: '{items} dalam pesanan anda akan dibuang dan kiosk kembali ke permulaan.',
+    zh: '您的 {items}餐点将被移除，并返回首页。',
+  },
+  cancelBodyEmpty: {
+    en: 'The kiosk goes back to the start, where you can choose a language again.',
+    ms: 'Kiosk akan kembali ke permulaan, di mana anda boleh memilih bahasa semula.',
+    zh: '将返回首页，您可以重新选择语言。',
+  },
+  cancelYes: { en: 'Yes, cancel order', ms: 'Ya, batalkan pesanan', zh: '是，取消订单' },
+  cancelNo: { en: 'No, keep ordering', ms: 'Tidak, teruskan memesan', zh: '否，继续点餐' },
+  keepOrdering: { en: 'Keep ordering', ms: 'Teruskan memesan', zh: '继续点餐' },
+  pick1or2Cancel: {
+    en: 'Show 1 to cancel the order or 2 to keep ordering',
+    ms: 'Tunjukkan 1 untuk batal atau 2 untuk terus memesan',
+    zh: '伸出 1 取消订单，伸出 2 继续点餐',
+  },
+  pickLanguage: { en: 'Pick a language', ms: 'Pilih bahasa', zh: '选择语言' },
 
   // shared
   toPress: { en: 'to press', ms: 'untuk tekan', zh: '按下' },
@@ -64,6 +83,7 @@ const TEXT = {
   payThisWay: { en: 'Pay this way', ms: 'Bayar cara ini', zh: '用此方式付款' },
 
   // camera view
+  handSeen: { en: 'Hand seen', ms: 'Tangan dikesan', zh: '已检测到手' },
   noCameraPreview: {
     en: 'No camera in this preview',
     ms: 'Tiada kamera dalam pratonton ini',

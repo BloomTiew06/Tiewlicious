@@ -133,14 +133,11 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 0 32px;
+  padding: 0 24px;
   background: var(--paper);
   border-bottom: 3px solid var(--line);
 }
 .logo,
-.cam {
-  white-space: nowrap;
-}
 .logo {
   display: flex;
   align-items: center;
@@ -161,28 +158,14 @@ body {
 .topbar-right {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 10px;
 }
 .topbar-right .btn {
   min-height: 96px;
-  font-size: 28px;
-  padding: 0 22px;
-  gap: 12px;
-}
-.cam {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 14px 20px;
-  border-radius: 999px;
-  background: var(--canvas);
-  color: var(--muted);
-  font-size: 24px;
-  font-weight: 700;
-}
-.cam.on {
-  background: var(--pandan-soft);
-  color: var(--pandan);
+  font-size: 26px;
+  padding: 0 16px;
+  gap: 8px;
+  border-width: 3px;
 }
 
 /* ---------- buttons ---------- */
@@ -232,6 +215,19 @@ body {
 .btn.ghost {
   border-color: var(--line);
   background: transparent;
+}
+.btn.danger {
+  border-color: var(--tomato);
+  color: var(--tomato);
+  background: var(--paper);
+}
+.btn.danger-solid {
+  border-color: var(--tomato);
+  background: var(--tomato);
+  color: #fff;
+}
+.btn.danger-solid.focused {
+  background: var(--tomato); /* keep the white text readable when highlighted */
 }
 .btn.round {
   width: 120px;
@@ -1022,4 +1018,35 @@ output {
   font-size: 32px;
   text-decoration: underline;
   text-underline-offset: 8px;
+}
+
+/* ---------- cancel order box ---------- */
+.overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 15;
+  display: grid;
+  place-items: center;
+  padding: 56px;
+  background: rgba(29, 26, 23, 0.55);
+}
+.dialog {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 28px;
+  padding: 56px 48px 48px;
+  border-radius: 40px;
+  background: var(--paper);
+  text-align: center;
+}
+.dialog .lead {
+  max-width: 30ch;
+}
+.badge-icon.warn {
+  width: 190px;
+  height: 190px;
+  background: #fbe3df;
+  color: var(--tomato);
 }

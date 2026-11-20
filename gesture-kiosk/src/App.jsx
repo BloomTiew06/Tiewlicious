@@ -22,6 +22,7 @@ import {
   IconHandStop,
   IconHelpCircle,
   IconLanguage,
+  IconX,
   IconMinus,
   IconPencil,
   IconPlus,
@@ -72,7 +73,7 @@ const HINTS = {
   menu: {
     number: ['pickFood'],
     thumbs_up: ['reviewOrder', 'openIt'],
-    thumbs_down: ['', 'cancel'],
+    thumbs_down: ['cancelOrder', 'cancel'],
     fist: ['categories'],
     open_palm: ['nextPage'],
   },
@@ -95,6 +96,17 @@ const HINTS = {
     open_palm: ['nextPage'],
   },
   confirm: { thumbs_up: ['goToPayment'], thumbs_down: ['changeOrder'] },
+  language: {
+    number: ['pickLanguage'],
+    thumbs_up: ['', 'pressIt'],
+    thumbs_down: ['back', 'cancel'],
+  },
+  // the "Cancel this order?" box
+  cancel: {
+    number: ['pick1or2'],
+    thumbs_up: ['', 'pressIt'],
+    thumbs_down: ['keepOrdering', 'cancel'],
+  },
   payment: {
     number: ['pick1or2'],
     thumbs_up: ['', 'payThisWay'],
@@ -115,10 +127,26 @@ export default function App() {
   // one entry point for touch and gesture (shared action-mapping layer)
   const dispatch = useCallback((a) => rawDispatch({ source: inputSource(), ...a }), []);
   const kioskRef = useRef(null);
-  const screenKey = [state.screen, state.cat, state.page, state.linePage, state.payMethod].join(
-    '|',
-  );
-  const g = useGestures({ on: state.gestureOn, dispatch, kioskRef, screenKey });
+  const screenKey = [
+    state.screen,
+    state.cat,
+    state.page,
+    state.linePage,
+    state.payMethod,
+    state.cancelAsk,
+  ].join('|');
+  const g = useGestures({
+    on: state.gestureOn,
+    dispatch,
+    kioskRef,
+    screenKey,
+    zoneLock: state.cancelAsk ? 'dialog' : null,
+  });
+  const barScreen = state.cancelAsk
+    ? 'cancel'
+    : g.zone === 'cat'
+      ? `${state.screen}:cat`
+      : state.screen;
   const scale = useFitScale();
   const Screen = SCREENS[state.screen];
   const lang = useMemo(() => ({ lang: state.lang, t: makeT(state.lang) }), [state.lang]);
@@ -136,14 +164,13 @@ export default function App() {
             style={{ transform: `scale(${scale})` }}
           >
             <FocusCtx.Provider value={state.gestureOn ? { zone: g.zone, focus: g.focus } : null}>
-              <TopBar state={state} dispatch={dispatch} g={g} />
+              <TopBar state={state} dispatch={dispatch} />
               <main className="body" key={state.screen}>
                 <Screen state={state} dispatch={dispatch} />
               </main>
+              {state.cancelAsk && <CancelBox state={state} dispatch={dispatch} />}
             </FocusCtx.Provider>
-            {state.gestureOn && (
-              <GestureBar screen={g.zone === 'cat' ? `${state.screen}:cat` : state.screen} g={g} />
-            )}
+            {state.gestureOn && <GestureBar screen={barScreen} g={g} />}
             {g.warn && <TimeoutBanner seconds={g.warn} />}
             <Toast toast={state.toast} dispatch={dispatch} />
           </div>
@@ -224,26 +251,26 @@ function HoldTag({ show, gesture = 'thumbs_up' }) {
   );
 }
 
-function TopBar({ state, dispatch, g }) {
-  const { t } = useLang();
-  const showControls = !['welcome', 'language', 'consent', 'done'].includes(state.screen);
+// Top bar during an order: change language, gesture help (or turn gestures on), cancel order.
+function TopBar({ state, dispatch }) {
+  const { t, lang } = useLang();
+  const ordering = !['welcome', 'language', 'consent', 'done'].includes(state.screen);
+  const paying = state.screen === 'payment' && state.payMethod;
+  const short = LANGS.find((l) => l.id === lang).short;
   return (
     <header className="topbar">
       <div className="logo">
         <span>T</span> Tiewlicious
       </div>
-      {showControls && (
+      {ordering && !paying && (
         <div className="topbar-right">
-          <div className={`cam ${state.gestureOn ? 'on' : ''}`}>
-            {state.gestureOn ? <IconCamera size={36} /> : <IconCameraOff size={36} />}
-            {state.gestureOn
-              ? !g.connected
-                ? t('connecting')
-                : g.hand
-                  ? t('handSeen')
-                  : t('showHand')
-              : t('gesturesOff')}
-          </div>
+          <Btn
+            kind="ghost"
+            aria-label={t('changeLanguage')}
+            onClick={() => dispatch({ type: 'openLanguage' })}
+          >
+            <IconLanguage size={40} /> {short}
+          </Btn>
           {state.gestureOn ? (
             state.screen !== 'guide' && (
               <Btn kind="ghost" onClick={() => dispatch({ type: 'openGuide' })}>
@@ -255,9 +282,50 @@ function TopBar({ state, dispatch, g }) {
               <IconHandStop size={40} /> {t('activate')}
             </Btn>
           )}
+          <Btn kind="danger" onClick={() => dispatch({ type: 'askCancel' })}>
+            <IconX size={40} /> {t('cancelOrder')}
+          </Btn>
         </div>
       )}
     </header>
+  );
+}
+
+// "Cancel this order?" Asked first so a stray tap or thumbs down never loses an order.
+function CancelBox({ state, dispatch }) {
+  const { t } = useLang();
+  const n = cartCount(state.cart);
+  return (
+    <div className="overlay" role="dialog" aria-modal="true" aria-labelledby="cancel-title">
+      <div className="dialog">
+        <span className="badge-icon warn">
+          <IconX size={110} stroke={2} />
+        </span>
+        <h1 id="cancel-title">{t('cancelTitle')}</h1>
+        <p className="lead">
+          {n ? t('cancelBody', { items: t('items', { n }) }) : t('cancelBodyEmpty')}
+        </p>
+        <div className="stack">
+          <Btn
+            kind="danger-solid xl"
+            num={1}
+            zone="dialog"
+            onClick={() => dispatch({ type: 'cancelOrder' })}
+          >
+            {t('cancelYes')}
+          </Btn>
+          <Btn
+            kind="secondary xl"
+            num={2}
+            zone="dialog"
+            onClick={() => dispatch({ type: 'keepOrder' })}
+          >
+            {t('cancelNo')}
+            <HoldTag show={state.gestureOn} gesture="thumbs_down" />
+          </Btn>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -466,10 +534,11 @@ function Language({ dispatch }) {
       <h1>{t('chooseLanguage')}</h1>
       <p className="lead">{t('chooseLanguageOther')}</p>
       <div className="stack">
-        {LANGS.map((l) => (
+        {LANGS.map((l, i) => (
           <Btn
             key={l.id}
             kind="lang xl"
+            num={i + 1}
             onClick={() => dispatch({ type: 'setLang', payload: { lang: l.id } })}
           >
             <span className="lang-name">{l.name}</span>

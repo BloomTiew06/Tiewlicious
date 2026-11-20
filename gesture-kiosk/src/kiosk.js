@@ -87,6 +87,8 @@ export const initialState = {
   payMethod: null,
   orderNo: null,
   toast: null,
+  cancelAsk: false, // "Cancel this order?" box is open
+  langReturn: null, // screen to go back to after changing language mid-order
 };
 
 // Pop-up message. key is a text key from i18n.js; vars fill its {placeholders}.
@@ -144,6 +146,10 @@ const BACK = {
   payment: 'confirm',
 };
 function back(s) {
+  if (s.screen === 'language' && s.langReturn) {
+    return { ...s, screen: s.langReturn, langReturn: null };
+  }
+  if (s.screen === 'menu') return { ...s, cancelAsk: true }; // leaving the menu asks first
   if (s.screen === 'guide') return { ...s, screen: s.guideReturn };
   if (s.screen === 'item' && s.draft.editId) return { ...s, screen: 'review', draft: null };
   if (s.screen === 'payment' && s.payMethod) return s;
@@ -166,15 +172,41 @@ function moveCat(s, step) {
   return { ...s, cat: CATEGORIES[(i + step + CATEGORIES.length) % CATEGORIES.length].id, page: 0 };
 }
 
+// While the cancel box is open, only its own answers work. Thumbs down closes it.
+const CANCEL_BOX_ACTIONS = [
+  'keepOrder',
+  'cancelOrder',
+  'dismissToast',
+  'notice',
+  'timeout',
+  'reset',
+];
+
 export function reducer(s, a) {
   const p = a.payload || {};
+  if (s.cancelAsk && !CANCEL_BOX_ACTIONS.includes(a.type)) {
+    if (a.type === 'back') return { ...s, cancelAsk: false };
+    if (a.type === 'confirm') return toast(s, 'pick1or2Cancel', a.source);
+    return s;
+  }
   switch (a.type) {
     case 'reset':
       return initialState;
     case 'start':
       return { ...s, screen: 'language' };
     case 'setLang':
-      return { ...s, lang: p.lang, screen: 'consent' };
+      // mid-order: go back to where the customer was, with the order kept
+      return s.langReturn
+        ? { ...s, lang: p.lang, screen: s.langReturn, langReturn: null }
+        : { ...s, lang: p.lang, screen: 'consent' };
+    case 'openLanguage':
+      return { ...s, screen: 'language', langReturn: s.screen };
+    case 'askCancel':
+      return { ...s, cancelAsk: true };
+    case 'keepOrder':
+      return { ...s, cancelAsk: false };
+    case 'cancelOrder':
+      return initialState; // clears the order, turns the camera off, back to the welcome screen
     case 'consent':
       return p.accept
         ? { ...s, gestureOn: true, screen: 'guide', guideReturn: 'menu' }
