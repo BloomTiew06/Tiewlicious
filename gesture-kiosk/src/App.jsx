@@ -17,8 +17,7 @@ import {
   IconChevronLeft,
   IconChevronRight,
   IconCreditCard,
-  IconHandFinger,
-  IconHandGrab,
+  IconHandClick,
   IconHandStop,
   IconHelpCircle,
   IconLanguage,
@@ -55,70 +54,106 @@ import './App.css';
 const W = 1080; // kiosk screen size, same as the Figma frames
 const H = 1920;
 
+// A raised fist seen from the front, like the ✊ emoji: four folded fingers on top, the thumb
+// across them, the wrist and cuff below. Drawn in the same line style as the Tabler icons, which
+// have no fist (their "hand grab" is an open, grabbing hand).
+function IconFist({ size = 24, stroke = 2 }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={stroke}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M6.5 11.5v-3a1.5 1.5 0 0 1 3 0" />
+      <path d="M9.5 8.5v-1.5a1.5 1.5 0 0 1 3 0v1" />
+      <path d="M12.5 8v-.5a1.5 1.5 0 0 1 3 0v1" />
+      <path d="M15.5 8.5a1.5 1.5 0 0 1 3 0v4.5a5.5 5.5 0 0 1 -3 4.9v3.1" />
+      <path d="M6.5 11.5v1.5a5.5 5.5 0 0 0 2.5 4.6v3.4" />
+      <path d="M9.5 8.5v2M12.5 8v2.5M15.5 8.5v2" />
+      <path d="M6.5 11.5h7.5a1.5 1.5 0 0 1 0 3h-4.5" />
+      <path d="M9 21h6.5" />
+    </svg>
+  );
+}
+
 // Gestures in the order the guide and the bottom bar list them.
 // Their action text lives in i18n.js as guide_<key>. Numbers have no hand picture: they show 1–4.
 const GUIDE = [
   { key: 'number', Icon: null },
   { key: 'thumbs_up', Icon: IconThumbUp },
   { key: 'thumbs_down', Icon: IconThumbDown },
-  { key: 'fist', Icon: IconHandGrab },
+  { key: 'fist', Icon: IconFist },
   { key: 'open_palm', Icon: IconHandStop },
 ];
 const ICON = Object.fromEntries(GUIDE.map((g) => [g.key, g.Icon]));
 
 // Bottom bar: all five gestures in the GUIDE order, with what each one does on the current screen.
 // [text key, text key while a box is highlighted]. No text: the gesture does nothing there (faded).
+// Numbers press their box straight away, so only the cancel box and payment ever have a highlight.
 const HINTS = {
   guide: { thumbs_up: ['startOrdering'], thumbs_down: ['close'] },
+  'guide:setup': { thumbs_up: ['next'], thumbs_down: ['back'] }, // the first guide, before the language
   menu: {
     number: ['pickFood'],
-    thumbs_up: ['reviewOrder', 'openIt'],
-    thumbs_down: ['cancelOrder', 'cancel'],
+    thumbs_up: ['reviewOrder'],
+    thumbs_down: ['cancelOrder'],
     fist: ['categories'],
     open_palm: ['nextPage'],
   },
   'menu:cat': {
     number: ['pickCategory'],
-    thumbs_up: ['', 'showIt'],
-    thumbs_down: ['backToFood', 'cancel'],
+    thumbs_up: ['reviewOrder'],
+    thumbs_down: ['backToFood'],
     fist: ['backToFood'],
     open_palm: ['pick5'],
   },
-  item: {
-    number: ['pickOption'],
-    thumbs_up: ['addToOrder', 'pressIt'],
-    thumbs_down: ['back', 'cancel'],
-  },
+  item: { number: ['pickOption'], thumbs_up: ['addToOrder'], thumbs_down: ['back'] },
   review: {
     number: ['pickLine'],
-    thumbs_up: ['placeOrder', 'changeIt'],
-    thumbs_down: ['moreFood', 'cancel'],
+    thumbs_up: ['placeOrder'],
+    thumbs_down: ['moreFood'],
     open_palm: ['nextPage'],
   },
   confirm: { thumbs_up: ['goToPayment'], thumbs_down: ['changeOrder'] },
-  language: {
-    number: ['pickLanguage'],
-    thumbs_up: ['', 'pressIt'],
-    thumbs_down: ['back', 'cancel'],
-  },
-  // the "Cancel this order?" box
-  cancel: {
-    number: ['pick1or2'],
-    thumbs_up: ['', 'pressIt'],
-    thumbs_down: ['keepOrdering', 'cancel'],
-  },
-  payment: {
-    number: ['pick1or2'],
-    thumbs_up: ['', 'payThisWay'],
-    thumbs_down: ['back', 'cancel'],
-  },
+  language: { number: ['pickLanguage'], thumbs_down: ['back'] },
+  // the "Cancel this order?" box: the box is the check, so 1 cancels and 2 keeps ordering straight away
+  cancel: { number: ['pick1or2'], thumbs_down: ['keepOrdering'] },
+  payment: { number: ['pick1or2'], thumbs_down: ['back'] },
 };
 
 // { lang, t }: the chosen language and its text lookup, shared with every component.
 const LangCtx = createContext({ lang: 'en', t: makeT('en') });
 const useLang = () => useContext(LangCtx);
 
-// { zone, focus }: which numbered boxes are active and which one is highlighted.
+// The text lookups for all three languages, for the screens shown before a language is chosen.
+const ALL_T = LANGS.map((l) => makeT(l.id));
+// One line in all three: English as the main line, Bahasa Melayu and Chinese smaller below it
+// (side by side, or one under the other with `lines` for longer text).
+function Tri({ k, main: Main = 'strong', className = '', lines = false }) {
+  const [en, ...rest] = ALL_T.map((t) => t(k));
+  return (
+    <span className={`tri ${className}`}>
+      <Main className="tri-main">{en}</Main>
+      {lines ? (
+        rest.map((text) => (
+          <span key={text} className="tri-other">
+            {text}
+          </span>
+        ))
+      ) : (
+        <span className="tri-other">{rest.join('  •  ')}</span>
+      )}
+    </span>
+  );
+}
+
+// { zone }: which numbered boxes the number signs point at ("main", or "cat" after a fist).
 // null while gestures are off, so no numbers show.
 const FocusCtx = createContext(null);
 
@@ -146,7 +181,9 @@ export default function App() {
     ? 'cancel'
     : g.zone === 'cat'
       ? `${state.screen}:cat`
-      : state.screen;
+      : state.setup && state.screen === 'guide'
+        ? 'guide:setup'
+        : state.screen;
   const scale = useFitScale();
   const Screen = SCREENS[state.screen];
   const lang = useMemo(() => ({ lang: state.lang, t: makeT(state.lang) }), [state.lang]);
@@ -163,7 +200,7 @@ export default function App() {
             className={`kiosk ${state.gestureOn ? 'gestures' : ''}`}
             style={{ transform: `scale(${scale})` }}
           >
-            <FocusCtx.Provider value={state.gestureOn ? { zone: g.zone, focus: g.focus } : null}>
+            <FocusCtx.Provider value={state.gestureOn ? { zone: g.zone } : null}>
               <TopBar state={state} dispatch={dispatch} />
               <main className="body" key={state.screen}>
                 <Screen state={state} dispatch={dispatch} />
@@ -197,9 +234,9 @@ function useFitScale() {
 
 /* ---------- shared pieces ---------- */
 
-// num: the number shown in the top-left corner; that number sign highlights this box.
+// num: the number shown in the top-left corner; that number sign presses this box.
 // zone: numbers only work in the active zone ("main", or "cat" after a fist).
-// repeat: stays highlighted after a press so thumbs up can press it again (+ and −).
+// repeat: holding the number keeps pressing it (+ and −).
 function Btn({
   kind = 'secondary',
   className = '',
@@ -210,24 +247,17 @@ function Btn({
   ...rest
 }) {
   const sel = useContext(FocusCtx);
-  const { t } = useLang();
   const live = sel && num != null && sel.zone === zone;
-  const focused = live && sel.focus === num;
   return (
     <button
       type="button"
-      className={`btn ${kind} ${className} ${focused ? 'focused' : ''}`}
+      className={`btn ${kind} ${className}`}
       data-num={num}
       data-zone={num != null ? zone : undefined}
       data-repeat={repeat ? '' : undefined}
       {...rest}
     >
       {live && <span className="num">{num}</span>}
-      {focused && (
-        <span className="press-tip">
-          <IconThumbUp size={30} /> {t('toPress')}
-        </span>
-      )}
       {children}
     </button>
   );
@@ -254,7 +284,8 @@ function HoldTag({ show, gesture = 'thumbs_up' }) {
 // Top bar during an order: change language, gesture help (or turn gestures on), cancel order.
 function TopBar({ state, dispatch }) {
   const { t, lang } = useLang();
-  const ordering = !['welcome', 'language', 'consent', 'done'].includes(state.screen);
+  const ordering =
+    !state.setup && !['welcome', 'language', 'consent', 'done'].includes(state.screen);
   const paying = state.screen === 'payment' && state.payMethod;
   const short = LANGS.find((l) => l.id === lang).short;
   return (
@@ -333,21 +364,20 @@ function CancelBox({ state, dispatch }) {
 function GestureBar({ screen, g }) {
   const { t } = useLang();
   const hints = HINTS[screen] ?? {};
-  const range = screen === 'menu:cat' ? '1–5' : '1–4';
+  const range = screen === 'menu:cat' ? '1–5' : screen === 'language' ? '1–3' : '1–4';
   return (
     <div className="dock">
       <CameraPreview g={g} />
       <div className="dock-hints">
         {GUIDE.map(({ key, Icon }) => {
-          const [idle = '', focused] = hints[key] ?? [];
-          const textKey = g.focus != null && focused ? focused : idle;
+          const [textKey = ''] = hints[key] ?? [];
           const text = textKey ? t(textKey) : '';
           const active = g.hold === key;
           return (
             <div key={key} className={`hint ${active ? 'active' : ''} ${text ? '' : 'unused'}`}>
               <span className="hint-icon">
                 {key === 'number' ? <b>{g.shownNumber ?? range}</b> : <Icon size={40} />}
-                {active && <Ring progress={g.progress} size={76} stroke={6} />}
+                {active && <Ring progress={g.progress} size={80} stroke={6} />}
               </span>
               <span className="hint-name">{t(`g_${key}`)}</span>
               {text && <span className="hint-does">{text}</span>}
@@ -416,11 +446,13 @@ function CameraPreview({ g }) {
   );
 }
 
+// Hold progress drawn around a gesture circle. It fills the circle it sits in (100%), so it stays
+// centred on the circle whatever size the CSS gives it; size only sets the drawing's scale.
 function Ring({ progress, size, stroke = 7 }) {
   const rad = (size - stroke) / 2;
   const c = 2 * Math.PI * rad;
   return (
-    <svg className="ring" width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+    <svg className="ring" width="100%" height="100%" viewBox={`0 0 ${size} ${size}`}>
       <circle cx={size / 2} cy={size / 2} r={rad} strokeWidth={stroke} className="ring-track" />
       <circle
         cx={size / 2}
@@ -507,24 +539,52 @@ function BackBtn({ state, dispatch, children }) {
 
 /* ---------- screens ---------- */
 
-// Shown before a language is chosen, so the main lines appear in all three.
+// Shown before a language is chosen, so every line appears in all three.
+// Touch goes to the language; gestures ask about the camera first.
 function Welcome({ dispatch }) {
+  const [en, ms, zh] = ALL_T;
   return (
-    <button type="button" className="screen welcome" onClick={() => dispatch({ type: 'start' })}>
-      <FoodArt id="b2" className="welcome-food" label="Double Ayam Burger" />
-      <h1>Order here</h1>
-      <p className="welcome-other">Pesan di sini · 在此点餐</p>
-      <span className="welcome-cta">Tap the screen to start</span>
-      <p className="welcome-other small">Sentuh skrin untuk mula · 轻触屏幕开始</p>
-      <p className="note">
-        <IconCamera size={36} /> The camera stays off until you choose to use gestures.
+    <section className="screen welcome">
+      <span className="welcome-art">
+        <FoodArt id="b2" className="welcome-food" label="Double Ayam Burger" />
+      </span>
+      <h1>{en('welcome')}</h1>
+      <p className="welcome-other">
+        {ms('welcome')} • {zh('welcome')}
       </p>
-    </button>
+      <div className="welcome-choices">
+        <Btn kind="primary xl" onClick={() => dispatch({ type: 'start' })}>
+          <IconHandClick size={60} /> {en('orderByTouch')}
+        </Btn>
+        <p className="welcome-other small">
+          {ms('orderByTouch')} • {zh('orderByTouch')}
+        </p>
+        <Btn
+          kind="gesture xl"
+          onClick={() => dispatch({ type: 'start', payload: { gestures: true } })}
+        >
+          <IconHandStop size={60} /> {en('orderWithGestures')}
+        </Btn>
+        <p className="welcome-other small">
+          {ms('orderWithGestures')} • {zh('orderWithGestures')}
+        </p>
+      </div>
+      <p className="note">
+        <span>
+          <IconCamera size={30} className="inline-icon" /> {en('cameraStaysOff')}
+          <br />
+          {ms('cameraStaysOff')}
+          <br />
+          {zh('cameraStaysOff')}
+        </span>
+      </p>
+    </section>
   );
 }
 
 // Malaysia's three main languages. The choice translates every screen after this one.
-function Language({ dispatch }) {
+// With gestures on, showing 1, 2 or 3 picks a language straight away.
+function Language({ state, dispatch }) {
   const { t } = useLang();
   return (
     <section className="screen center">
@@ -546,16 +606,50 @@ function Language({ dispatch }) {
           </Btn>
         ))}
       </div>
-      <Btn kind="link" onClick={() => dispatch({ type: 'back' })}>
-        <IconChevronLeft size={40} /> Back · Kembali · 返回
-      </Btn>
+      <BackBtn state={state} dispatch={dispatch}>
+        {ALL_T.map((tt) => tt('back')).join('  •  ')}
+      </BackBtn>
     </section>
   );
 }
 
-// Asked before the camera turns on (proposal 3.2 and 3.6)
-function Consent({ dispatch }) {
+// Asked before the camera turns on (proposal 3.2 and 3.6): at the start in all three languages
+// (short, as no language is chosen yet), or in the chosen language from "Use gestures" mid-order.
+function Consent({ state, dispatch }) {
   const { t } = useLang();
+  const yes = () => dispatch({ type: 'consent', payload: { accept: true } });
+  const no = () => dispatch({ type: 'consent', payload: { accept: false } });
+  if (state.setup) {
+    return (
+      <section className="screen center consent-tri">
+        <span className="badge-icon">
+          <IconHandStop size={140} stroke={1.6} />
+        </span>
+        <Tri k="cameraQuestion" main="h1" />
+        <div className="privacy">
+          <IconShieldLock size={56} />
+          <Tri k="cameraShort" lines />
+        </div>
+        <div className="stack">
+          <Btn kind="gesture xl" onClick={yes}>
+            <IconCamera size={52} /> {ALL_T[0]('yesCamera')}
+          </Btn>
+          <p className="welcome-other small">
+            {ALL_T[1]('yesCamera')} • {ALL_T[2]('yesCamera')}
+          </p>
+          <Btn kind="secondary xl" onClick={no}>
+            <IconHandClick size={52} /> {ALL_T[0]('noUseTouch')}
+          </Btn>
+          <p className="welcome-other small">
+            {ALL_T[1]('noUseTouch')} • {ALL_T[2]('noUseTouch')}
+          </p>
+        </div>
+        <BackBtn state={state} dispatch={dispatch}>
+          {ALL_T.map((tt) => tt('back')).join('  •  ')}
+        </BackBtn>
+      </section>
+    );
+  }
   return (
     <section className="screen center">
       <span className="badge-icon">
@@ -568,40 +662,39 @@ function Consent({ dispatch }) {
         <p>{t('consentPrivacy')}</p>
       </div>
       <div className="stack">
-        <Btn
-          kind="gesture xl"
-          onClick={() => dispatch({ type: 'consent', payload: { accept: true } })}
-        >
+        <Btn kind="gesture xl" onClick={yes}>
           <IconCamera size={52} /> {t('yesGestures')}
         </Btn>
-        <Btn
-          kind="secondary xl"
-          onClick={() => dispatch({ type: 'consent', payload: { accept: false } })}
-        >
-          <IconHandFinger size={52} /> {t('noTouch')}
+        <Btn kind="secondary xl" onClick={no}>
+          <IconHandClick size={52} /> {t('noTouch')}
         </Btn>
       </div>
-      <Btn kind="link" onClick={() => dispatch({ type: 'back' })}>
-        <IconLanguage size={40} /> {t('changeLanguage')}
-      </Btn>
+      <BackBtn state={state} dispatch={dispatch} />
     </section>
   );
 }
 
-// Shown on every activation and from the Gesture Reference button
+// Shown on every activation and from the Gesture Reference button. The first time (before a
+// language is chosen) it is in all three languages and leads on to the language choice.
 function Guide({ state, dispatch }) {
   const { t } = useLang();
+  const tri = state.setup;
   return (
-    <section className="screen">
-      <h1>{t('guideTitle')}</h1>
-      <p className="lead">{t('guideLead')}</p>
+    <section className={`screen guide-screen ${tri ? 'guide-tri' : ''}`}>
+      {tri ? <Tri k="guideTitle" main="h1" /> : <h1>{t('guideTitle')}</h1>}
+      {tri ? (
+        <Tri k="guideLead" main="span" className="lead" lines />
+      ) : (
+        <p className="lead">{t('guideLead')}</p>
+      )}
       <ul className="guide">
         {GUIDE.map(({ key, Icon }) => (
           <li key={key}>
             <span className="guide-icon" role="img" aria-label={t(`g_${key}`)}>
-              {Icon ? <Icon size={88} stroke={1.8} /> : <b>1–4</b>}
+              {Icon ? <Icon size={80} stroke={1.8} /> : <b>1–4</b>}
+              <small>{t(`g_${key}`)}</small>
             </span>
-            <strong>{t(`guide_${key}`)}</strong>
+            {tri ? <Tri k={`guide_${key}`} /> : <strong>{t(`guide_${key}`)}</strong>}
             {key === 'number' && (
               <span className="guide-nums" aria-hidden="true">
                 {[1, 2, 3, 4].map((n) => (
@@ -612,10 +705,24 @@ function Guide({ state, dispatch }) {
           </li>
         ))}
       </ul>
-      <Btn kind="primary xl" className="push" onClick={() => dispatch({ type: 'confirm' })}>
-        {state.cart.length ? t('backToMyOrder') : t('startOrdering')}
-        <HoldTag show={state.gestureOn} />
-      </Btn>
+      {tri ? (
+        <div className="actions">
+          <BackBtn state={state} dispatch={dispatch} />
+          <Btn
+            kind="primary"
+            className="grow guide-next"
+            onClick={() => dispatch({ type: 'confirm' })}
+          >
+            {ALL_T.map((tt) => tt('next')).join(' • ')}
+            <HoldTag show={state.gestureOn} />
+          </Btn>
+        </div>
+      ) : (
+        <Btn kind="primary xl" className="push" onClick={() => dispatch({ type: 'confirm' })}>
+          {state.cart.length ? t('backToMyOrder') : t('startOrdering')}
+          <HoldTag show={state.gestureOn} />
+        </Btn>
+      )}
     </section>
   );
 }
@@ -631,7 +738,7 @@ function Menu({ state, dispatch }) {
   return (
     <section className={`menu ${catMode ? 'cat-mode' : ''}`}>
       <nav className="rail">
-        <GestureTag Icon={IconHandGrab}>{catMode ? t('pickRange') : t('fistTag')}</GestureTag>
+        <GestureTag Icon={IconFist}>{catMode ? t('pickRange') : t('fistTag')}</GestureTag>
         {CATEGORIES.map((c, i) => (
           <Btn
             key={c.id}

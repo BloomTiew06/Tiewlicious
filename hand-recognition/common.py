@@ -468,16 +468,21 @@ class GesturePredictor:
         k = int(np.argmax(full))
         label, conf = self.labels[k], float(full[k])
         tm = {"cnn_ms": (t1 - t0) * 1e3, "tree_ms": (t2 - t1) * 1e3}
-        # The tree always names one of its classes, usually at 100%. These checks let it say "none of these".
+        # The tree always names one of its classes, usually at 100%. live_checks lets it say "none of these".
+        threshold = None
         if self.rejector is not None:
-            tm["distance"] = float(self.rejector.distance(emb)[0])
-            if tm["distance"] > self.rejector.threshold:      # unlike every training hand
-                return "no_gesture", 0.0, full, {**tm, "rejected": "unlike training"}
-        if not thumb_direction_ok(label, lm_crop, self.cfg):    # thumb sideways: between up and down
-            return "no_gesture", 0.0, full, {**tm, "rejected": "thumb sideways"}
-        if not fingers_match(label, lm_crop, self.cfg):         # e.g. L read as one, a relaxed hand read as a number
-            return "no_gesture", 0.0, full, {**tm, "rejected": "fingers do not match"}
-        return palm_or_four(label, lm_crop, self.cfg), conf, full, tm    # thumb open = palm, folded = four
+            tm["distance"], threshold = float(self.rejector.distance(emb)[0]), self.rejector.threshold
+        answer, why = live_checks(label, lm_crop, tm.get("distance", 0.0), threshold, self.cfg)
+        if why:
+            return "no_gesture", 0.0, full, {**tm, "rejected": why}
+        # The kiosk ignores answers under its MIN_CONFIDENCE (0.8). A sign the hand's shape confirms is
+        # sent at full confidence, so a held palm or fist does not flicker out when the model's own
+        # probability wanders around 0.8, or when a landmark rule (open hand, OK sign, palm or four)
+        # chose the answer and the model's probability belongs to a different guess.
+        full_conf = (self.cfg.get("rejection") or {}).get("confirmed_confidence")
+        if full_conf and shape_confirms(answer, lm_crop, self.cfg):
+            conf = max(conf, float(full_conf))
+        return answer, conf, full, tm
 
 
 class Rejector:
@@ -521,7 +526,7 @@ class Rejector:
 
 def thumb_direction_ok(label: str, lm, cfg: dict) -> bool:
     """Thumbs up / down only count when the thumb (knuckle to tip) points within
-    rejection.thumb_max_tilt_deg of straight up / down. A sideways thumb is neither."""
+    rejection.thumb_max_tilt_deg of straight up / down (one limit, or one per sign). Sideways is neither."""
     r = cfg.get("rejection") or {}
     want = (r.get("thumb_classes") or {}).get(label)
     if not want:
@@ -529,7 +534,92 @@ def thumb_direction_ok(label: str, lm, cfg: dict) -> bool:
     v = np.asarray(lm)[4, :2] - np.asarray(lm)[2, :2]
     angle = np.degrees(np.arctan2(-v[1], v[0]))               # 90 = up, -90 = down (image y points down)
     tilt = abs(angle - (90 if want == "up" else -90)) % 360
-    return bool(min(tilt, 360 - tilt) <= r["thumb_max_tilt_deg"])
+    limit = r["thumb_max_tilt_deg"]                            # one number, or one per sign
+    return bool(min(tilt, 360 - tilt) <= (limit[label] if isinstance(limit, dict) else limit))
+
+
+def live_checks(label: str, lm, distance: float, threshold, cfg: dict) -> tuple[str, str]:
+    """The model's answer after the landmark checks, as (answer, why rejected or ''). Used live and by step 5.
+
+    1. ok_sign: thumb tip on the index tip with the other three fingers straight is three.
+    2. open_hand: all four fingers straight is palm or four, whatever else the model read.
+       number_shape: index straight with the rest folded is one; index and middle straight is two
+       (thumb tucked in both).
+    3. Unlike training (Rejector): rejected, unless the landmarks alone show the sign (shape_confirms).
+    4. Thumb sideways, fingers not matching the answer: rejected.
+    5. palm_or_four: the thumb decides palm or four."""
+    label = number_shape(open_hand(ok_sign(label, lm, cfg), lm, cfg), lm, cfg)
+    if threshold is not None and distance > threshold and not shape_confirms(label, lm, cfg):
+        return "no_gesture", "unlike training"
+    if not thumb_direction_ok(label, lm, cfg):              # thumb sideways: between up and down
+        return "no_gesture", "thumb sideways"
+    if not fingers_match(label, lm, cfg):                   # e.g. L read as one, a relaxed hand read as a number
+        return "no_gesture", "fingers do not match"
+    return palm_or_four(label, lm, cfg), ""                 # thumb open = palm, folded = four
+
+
+def ok_sign(label: str, lm, cfg: dict) -> str:
+    """'three' for the OK-sign three (three_v5): middle, ring and little finger straight and the thumb tip
+    within finger_check.thumb_touch_at palm widths of the index tip, whatever the model read
+    (finger_check.ok_sign). The OK-sign photos show one hand at one angle, so the other hand or a
+    tilted hand was read as thumbs up / down or not at all. No other sign has this shape: with those
+    three fingers straight, training palms and fours keep the thumb at least 0.82 palm widths away."""
+    rule = cfg.get("finger_check") or {}
+    if not rule.get("ok_sign"):
+        return label
+    fingers, thumb = finger_states(lm, rule)
+    return "three" if fingers[1:] == "111" and thumb["touch"] else label
+
+
+def open_hand(label: str, lm, cfg: dict) -> str:
+    """'palm' when all four fingers are straight and the thumb is not on the index tip, and the model said
+    one of finger_check.open_hand_from; otherwise the model's answer. The training palms mostly have the
+    fingers together, so a palm spread wide was read as three or four, or not at all (spread 20 degrees
+    more per gap: 27% read). palm_or_four then makes it four if the thumb is folded."""
+    rule = cfg.get("finger_check") or {}
+    if label not in rule.get("open_hand_from", []):
+        return label
+    fingers, thumb = finger_states(lm, rule)
+    return "palm" if fingers == "1111" and not thumb["touch"] else label
+
+
+def number_shape(label: str, lm, cfg: dict) -> str:
+    """'one' or 'two' when the fingers show that number's finger_check pattern (one: index straight, the
+    rest folded; two: index and middle straight; thumb tucked in both) and the model said one of the signs
+    listed for it in finger_check.number_from; otherwise the model's answer. Seen from the back of the hand
+    the CNN gets knuckles and nails, not the palm it was trained on, and read a 1 or a 2 as another sign.
+    In the training hands the one shape is 979 of 1,000 ones and 3 of 7,000 others (all thumbs down, which
+    is never changed); the two shape is 994 of 1,000 twos and 1 of 7,000 others."""
+    rule = cfg.get("finger_check") or {}
+    for sign, sources in (rule.get("number_from") or {}).items():
+        if label in sources and fingers_match(sign, lm, cfg):
+            return sign
+    return label
+
+
+def thumb_lead(lm, direction: str) -> float:
+    """How far the thumb tip sticks out above (up) or below (down) every finger joint, in palm lengths."""
+    p = np.asarray(lm, np.float32)[:, :2]
+    beyond = p[5:, 1].min() - p[4, 1] if direction == "up" else p[4, 1] - p[5:, 1].max()
+    return float(beyond) / max(float(np.linalg.norm(p[9] - p[0])), 1e-6)
+
+
+def shape_confirms(label: str, lm, cfg: dict) -> bool:
+    """True when the landmarks alone clearly show this sign, so 'unlike training' is overruled
+    (rejection.confirm_by_shape). A sign held at a new angle or with the fingers spread wider has CNN
+    features unlike every training hand although the hand plainly makes it.
+    Numbers, palm, fist: the finger check passes. Thumb signs in confirm_thumb_signs: the thumb points
+    within thumb_max_tilt_deg of up / down and sticks out at least thumb_confirm_lead palm lengths beyond
+    the folded fingers (training thumbs: 0.47 and more; fists: under 0.1). Thumbs up is left out: a few
+    thumbs downs with a hidden thumb have landmarks pointing up, and a wrong 'confirm' is worse than none."""
+    r = cfg.get("rejection") or {}
+    if not r.get("confirm_by_shape"):
+        return False
+    direction = (r.get("thumb_classes") or {}).get(label)
+    if direction:
+        return (label in r.get("confirm_thumb_signs", []) and thumb_direction_ok(label, lm, cfg)
+                and thumb_lead(lm, direction) >= r["thumb_confirm_lead"])
+    return label in (cfg.get("finger_check") or {}).get("patterns", {}) and fingers_match(label, lm, cfg)
 
 
 def palm_or_four(label: str, lm, cfg: dict) -> str:
@@ -541,9 +631,13 @@ def palm_or_four(label: str, lm, cfg: dict) -> str:
     rule = cfg.get("palm_or_four")
     if not rule or label not in ("palm", "four"):
         return label
+    return "palm" if thumb_reach(lm) >= rule["thumb_reach"] else "four"
+
+
+def thumb_reach(lm) -> float:
+    """Thumb tip to little-finger knuckle, in palm widths (index to little-finger knuckle)."""
     p = np.asarray(lm, np.float32)[:, :2]
-    reach = np.linalg.norm(p[4] - p[17]) / max(float(np.linalg.norm(p[5] - p[17])), 1e-6)
-    return "palm" if reach >= rule["thumb_reach"] else "four"
+    return float(np.linalg.norm(p[4] - p[17])) / max(float(np.linalg.norm(p[5] - p[17])), 1e-6)
 
 
 FINGER_JOINTS = [(8, 6), (12, 10), (16, 14), (20, 18)]   # (tip, middle joint) of index, middle, ring, little
@@ -559,15 +653,21 @@ def fingers_match(label: str, lm, cfg: dict) -> bool:
     patterns = (rule or {}).get("patterns", {}).get(label)
     if not patterns:
         return True
+    fingers, thumb = finger_states(lm, rule)
+    return any(thumb[want] and all(w in (".", f) for w, f in zip(shape, fingers))
+               for shape, want in (pat.split() for pat in patterns))
+
+
+def finger_states(lm, rule: dict):
+    """('1000', thumb) for index, middle, ring, little: 1 open, 0 folded, ? unclear; thumb says which of
+    in / out / touch / any hold. Used by fingers_match and written to the server log (gesture_server.py --log)."""
     p = np.asarray(lm, np.float32)[:, :2]
     dist = lambda a, b: float(np.linalg.norm(p[a] - p[b]))  # noqa: E731
     ratios = [dist(0, tip) / max(dist(0, mid), 1e-6) for tip, mid in FINGER_JOINTS]
     fingers = "".join("1" if r >= rule["open_at"] else "0" if r <= rule["folded_at"] else "?" for r in ratios)
     palm = max(dist(5, 17), 1e-6)
     out = dist(4, 17) / palm >= rule["thumb_out_at"]
-    thumb = {"any": True, "in": not out, "out": out, "touch": dist(4, 8) / palm <= rule["thumb_touch_at"]}
-    return any(thumb[want] and all(w in (".", f) for w, f in zip(shape, fingers))
-               for shape, want in (pat.split() for pat in patterns))
+    return fingers, {"any": True, "in": not out, "out": out, "touch": dist(4, 8) / palm <= rule["thumb_touch_at"]}
 
 
 def full_proba(model, X, n) -> np.ndarray:

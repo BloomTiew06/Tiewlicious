@@ -1,0 +1,7 @@
+data/gestures/*/
+data/processed/
+models/*.task
+models/*.keras
+models/*.joblib
+models/labels.json
+reports/

@@ -1,16 +1,17 @@
 export const CONFIG = {
   INACTIVITY_MS: 60000, // no gesture for this long turns the camera off
   WARNING_MS: 10000, // warning banner shows for the last 10 s
-  HOLD_MS: 1000, // thumbs up, thumbs down and open palm must be held 1 s
-  NUMBER_MS: 500, // a number sign held 0.5 s highlights that box
+  HOLD_MS: 800, // every sign must be held 0.8 s (a number presses its box straight away)
   FRAME_GAP_MS: 250, // a hold ends if no frame arrives within this gap
-  // The same sign twice in a row (thumbs up, then thumbs up again) needs a 2 s hold, not 1 s, so a
-  // hand that is still up after the first action does not trigger a second one by mistake.
-  SAME_AGAIN_MS: 2000,
+  // The same sign twice in a row (thumbs up, then thumbs up again; category 2, then food 2) needs a
+  // 1.6 s hold, not 0.8 s, so a hand that is still up after the first action does not trigger a second one.
+  SAME_AGAIN_MS: 1600,
   // Keep holding to press again (thumbs up, thumbs down, open palm): the ring refills and the same
   // gesture fires again after REPEAT_MS. 0 = one action per hold (lower the hand to go again).
-  REPEAT_MS: 2000,
-  STEP_REPEAT_MS: 600, // faster repeat while a + or − box is highlighted (quantity)
+  REPEAT_MS: 1600,
+  // Holding the number of + or −: the first one comes at HOLD_MS (0.8 s), then one more every 1.6 s,
+  // double the first, so the count does not run ahead of someone watching it.
+  STEP_REPEAT_MS: 1600,
   MIN_CONFIDENCE: 0.8, // weaker predictions are ignored, not guessed
   WS_URL: 'ws://localhost:8765', // Python recogniser (MediaPipe, CNN, Decision Tree)
   DONE_RESET_MS: 20000,
@@ -39,9 +40,9 @@ export const ITEMS = [
   ['b8', 'Rendang Beef Burger', 15.9, 'Beef patty with spicy rendang sauce.'],
   ['b9', 'BBQ Chicken Burger', 12.5, 'Grilled chicken, BBQ sauce and onion rings.'],
   ['b10', 'Mini Burger', 7.9, 'Small beef patty and ketchup. A good kids size.'],
-  ['c1', 'Fried Chicken 2 pc', 13.5, 'Two pieces of crispy fried chicken.'],
-  ['c2', 'Spicy Wings 6 pc', 12.9, 'Six wings in a spicy glaze.'],
-  ['c3', 'Nuggets 9 pc', 11.0, 'Nine nuggets with chilli or BBQ dip.'],
+  ['c1', 'Fried Chicken 2 pcs', 13.5, 'Two pieces of crispy fried chicken.'],
+  ['c2', 'Spicy Wings 6 pcs', 12.9, 'Six wings in a spicy glaze.'],
+  ['c3', 'Nuggets 9 pcs', 11.0, 'Nine nuggets with chilli or BBQ dip.'],
   ['c4', 'Chicken Rice Bowl', 12.5, 'Chicken strips on fragrant rice with sambal.'],
   ['s1', 'Fries', 5.5, 'Golden fries, lightly salted.'],
   ['s2', 'Curly Fries', 6.5, 'Seasoned curly fries.'],
@@ -76,7 +77,12 @@ export const initialState = {
   // welcome, language, consent, guide, menu, item, review, confirm, payment, done
   screen: 'welcome',
   lang: 'en', // en, ms or zh
+  // true from the welcome screen until a language is chosen. Consent and the guide show all three
+  // languages then, because the customer has not picked one yet.
+  setup: false,
   gestureOn: false, // camera and recogniser running
+  consented: false, // said yes to the camera in this order, so it is not asked again
+  consentReturn: null, // screen to go back to from consent asked mid-order ("Use gestures" button)
   guideReturn: 'menu',
   cat: 'burgers',
   page: 0,
@@ -137,19 +143,27 @@ function confirm(s, source) {
 }
 
 // Thumbs down and the Back button on each screen.
+//   start (gestures): welcome <- consent <- guide <- language   start (touch): welcome <- language
 const BACK = {
-  language: 'welcome',
-  consent: 'language',
   item: 'menu',
   review: 'menu',
   confirm: 'review',
   payment: 'confirm',
 };
 function back(s) {
-  if (s.screen === 'language' && s.langReturn) {
-    return { ...s, screen: s.langReturn, langReturn: null };
+  if (s.screen === 'language') {
+    if (s.langReturn) return { ...s, screen: s.langReturn, langReturn: null };
+    // gestures: back to the guide (camera stays on); touch, or the camera timed out: back to the start
+    return s.gestureOn ? { ...s, screen: 'guide', guideReturn: 'language' } : initialState;
+  }
+  if (s.screen === 'consent') {
+    return s.setup ? initialState : { ...s, screen: s.consentReturn, consentReturn: null };
   }
   if (s.screen === 'menu') return { ...s, cancelAsk: true }; // leaving the menu asks first
+  // first guide: back to the consent question, with the camera off again
+  if (s.screen === 'guide' && s.setup) {
+    return { ...s, screen: 'consent', gestureOn: false, consented: false };
+  }
   if (s.screen === 'guide') return { ...s, screen: s.guideReturn };
   if (s.screen === 'item' && s.draft.editId) return { ...s, screen: 'review', draft: null };
   if (s.screen === 'payment' && s.payMethod) return s;
@@ -193,12 +207,13 @@ export function reducer(s, a) {
     case 'reset':
       return initialState;
     case 'start':
-      return { ...s, screen: 'language' };
+      // the two buttons on the welcome screen: touch goes to the language, gestures ask first
+      return { ...s, setup: true, screen: p.gestures ? 'consent' : 'language' };
     case 'setLang':
       // mid-order: go back to where the customer was, with the order kept
       return s.langReturn
         ? { ...s, lang: p.lang, screen: s.langReturn, langReturn: null }
-        : { ...s, lang: p.lang, screen: 'consent' };
+        : { ...s, lang: p.lang, setup: false, screen: 'menu' };
     case 'openLanguage':
       return { ...s, screen: 'language', langReturn: s.screen };
     case 'askCancel':
@@ -207,13 +222,27 @@ export function reducer(s, a) {
       return { ...s, cancelAsk: false };
     case 'cancelOrder':
       return initialState; // clears the order, turns the camera off, back to the welcome screen
-    case 'consent':
-      return p.accept
-        ? { ...s, gestureOn: true, screen: 'guide', guideReturn: 'menu' }
-        : { ...s, screen: 'menu' };
+    case 'consent': {
+      // at the start the guide leads on to the language; mid-order it goes back to the order
+      const next = s.setup ? 'language' : s.consentReturn;
+      if (p.accept) {
+        return {
+          ...s,
+          gestureOn: true,
+          consented: true,
+          screen: 'guide',
+          guideReturn: next,
+          consentReturn: null,
+        };
+      }
+      return { ...s, screen: next, consentReturn: null };
+    }
     case 'activate':
-      // the gesture guide shows on every activation
-      return { ...s, gestureOn: true, screen: 'guide', guideReturn: s.screen };
+      // "Use gestures" mid-order: asks about the camera first, unless already asked in this order.
+      // The gesture guide shows on every activation.
+      return s.consented
+        ? { ...s, gestureOn: true, screen: 'guide', guideReturn: s.screen }
+        : { ...s, screen: 'consent', consentReturn: s.screen };
     case 'openGuide':
       return { ...s, screen: 'guide', guideReturn: s.screen };
     case 'timeout':

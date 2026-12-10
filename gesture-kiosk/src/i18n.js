@@ -35,7 +35,6 @@ const TEXT = {
   pickLanguage: { en: 'Pick a language', ms: 'Pilih bahasa', zh: '选择语言' },
 
   // shared
-  toPress: { en: 'to press', ms: 'untuk tekan', zh: '按下' },
   or: { en: 'or', ms: 'atau', zh: '或' },
   back: { en: 'Back', ms: 'Kembali', zh: '返回' },
   pageOf: { en: 'Page {p} of {n}', ms: 'Halaman {p} daripada {n}', zh: '第 {p} / {n} 页' },
@@ -62,25 +61,19 @@ const TEXT = {
   close: { en: 'Close', ms: 'Tutup', zh: '关闭' },
   pickFood: { en: 'Pick food', ms: 'Pilih makanan', zh: '选择食物' },
   reviewOrder: { en: 'Review order', ms: 'Semak pesanan', zh: '查看订单' },
-  openIt: { en: 'Open it', ms: 'Buka', zh: '打开' },
-  cancel: { en: 'Cancel', ms: 'Batal', zh: '取消' },
   categories: { en: 'Categories', ms: 'Kategori', zh: '类别' },
   nextPage: { en: 'Next page', ms: 'Halaman seterusnya', zh: '下一页' },
   pickCategory: { en: 'Pick category', ms: 'Pilih kategori', zh: '选择类别' },
-  showIt: { en: 'Show it', ms: 'Tunjukkan', zh: '显示' },
   backToFood: { en: 'Back to food', ms: 'Kembali ke makanan', zh: '返回食物' },
   pick5: { en: 'Pick 5', ms: 'Pilih 5', zh: '选 5' },
   pickOption: { en: 'Pick an option', ms: 'Pilih pilihan', zh: '选择选项' },
   addToOrder: { en: 'Add to order', ms: 'Tambah ke pesanan', zh: '加入订单' },
-  pressIt: { en: 'Press it', ms: 'Tekan', zh: '按下' },
   pickLine: { en: 'Pick a line', ms: 'Pilih item', zh: '选择项目' },
   placeOrder: { en: 'Place order', ms: 'Buat pesanan', zh: '下单' },
-  changeIt: { en: 'Change it', ms: 'Ubah', zh: '修改' },
   moreFood: { en: 'More food', ms: 'Tambah makanan', zh: '继续点餐' },
   goToPayment: { en: 'Go to payment', ms: 'Ke pembayaran', zh: '去付款' },
   changeOrder: { en: 'Change order', ms: 'Ubah pesanan', zh: '修改订单' },
   pick1or2: { en: 'Pick 1 or 2', ms: 'Pilih 1 atau 2', zh: '选 1 或 2' },
-  payThisWay: { en: 'Pay this way', ms: 'Bayar cara ini', zh: '用此方式付款' },
 
   // camera view
   handSeen: { en: 'Hand seen', ms: 'Tangan dikesan', zh: '已检测到手' },
@@ -139,14 +132,42 @@ const TEXT = {
   noTouch: { en: 'No, use touch only', ms: 'Tidak, sentuhan sahaja', zh: '否，仅使用触屏' },
   changeLanguage: { en: 'Change language', ms: 'Tukar bahasa', zh: '更改语言' },
 
-  // gesture guide
-  guideTitle: { en: 'Use hand signs', ms: 'Guna isyarat tangan', zh: '使用手势' },
-  guideLead: {
-    en: 'Hold a sign still for 1 second, an arm’s length from the screen.',
-    ms: 'Tahan isyarat selama 1 saat, sejauh satu lengan dari skrin.',
-    zh: '在离屏幕一臂远处，保持手势 1 秒。',
+  // welcome and the start of the gesture path (shown in all three languages, before a language is
+  // chosen, so kept short)
+  welcome: { en: 'Welcome!', ms: 'Selamat Datang', zh: '欢迎光临' },
+  orderByTouch: { en: 'Order by Touch', ms: 'Sentuh untuk memesan', zh: '触摸点餐' },
+  orderWithGestures: {
+    en: 'Order with Gestures',
+    ms: 'Pesan dengan isyarat tangan',
+    zh: '手势点餐',
   },
-  guide_number: { en: 'Highlight a box', ms: 'Serlahkan kotak', zh: '选中方框' },
+  cameraStaysOff: {
+    en: 'The camera stays off until you choose to use gestures. Nothing is recorded.',
+    ms: 'Kamera kekal tutup sehingga anda memilih isyarat tangan. Tiada rakaman disimpan.',
+    zh: '摄像头在您选择手势前保持关闭。不会录像。',
+  },
+  cameraQuestion: { en: 'Turn on the camera?', ms: 'Hidupkan kamera?', zh: '开启摄像头？' },
+  cameraShort: {
+    en: 'The camera only reads your hand. Nothing is recorded. You can use touch at any time.',
+    ms: 'Kamera hanya membaca tangan anda. Tiada rakaman disimpan. Anda boleh guna sentuhan bila-bila masa.',
+    zh: '摄像头只识别您的手，不会录像。您可以随时改用触屏。',
+  },
+  yesCamera: { en: 'Yes, turn on camera', ms: 'Ya, hidupkan kamera', zh: '是，开启摄像头' },
+  noUseTouch: { en: 'No, use touch', ms: 'Tidak, guna sentuhan', zh: '否，使用触屏' },
+  next: { en: 'Next', ms: 'Seterusnya', zh: '下一步' },
+
+  // gesture guide
+  guideTitle: {
+    en: 'How to use gestures',
+    ms: 'Cara guna isyarat tangan',
+    zh: '如何使用手势',
+  },
+  guideLead: {
+    en: 'Hold a sign still for a moment, an arm’s length from the screen.',
+    ms: 'Tahan isyarat seketika, sejauh satu lengan dari skrin.',
+    zh: '在离屏幕一臂远处，保持手势片刻。',
+  },
+  guide_number: { en: 'Choose a box', ms: 'Pilih kotak', zh: '选择方框' },
   guide_thumbs_up: { en: 'Confirm / Yes', ms: 'Sahkan / Ya', zh: '确认 / 是' },
   guide_thumbs_down: { en: 'Cancel or go back', ms: 'Batal atau kembali', zh: '取消或返回' },
   guide_fist: { en: 'Change food category', ms: 'Tukar kategori makanan', zh: '切换食物类别' },
@@ -270,11 +291,6 @@ const TEXT = {
     en: 'Make a fist on the menu to change category',
     ms: 'Buat penumbuk di menu untuk tukar kategori',
     zh: '在菜单页握拳可切换类别',
-  },
-  showNumberCategory: {
-    en: 'Show a number to pick a category',
-    ms: 'Tunjukkan nombor untuk pilih kategori',
-    zh: '伸出手指选择类别',
   },
   notAvailable: {
     en: 'That option is not available',

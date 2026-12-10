@@ -42,9 +42,9 @@ import pandas as pd
 from sklearn.metrics import classification_report, confusion_matrix
 
 from common import (GesturePredictor, HandDetector, cfg_path, class_names, classification_summary, cnn_images,
-                    crop_landmarks, detect_annotated_hand, enhance_low_light, fingers_match, full_proba,
-                    kiosk_label, landmark_features, load_config, load_crops, make_hand_sample, model_inputs,
-                    palm_or_four, plot_confusion, report_dir, save_json, thumb_direction_ok)
+                    crop_landmarks, detect_annotated_hand, enhance_low_light, full_proba, kiosk_label,
+                    landmark_features, live_checks, load_config, load_crops, make_hand_sample, model_inputs,
+                    open_hand, palm_or_four, plot_confusion, report_dir, save_json, number_shape)
 
 NAMES = {"decision_tree": "Hybrid CNN + Decision Tree", "random_forest": "Hybrid CNN + Random Forest",
          "cnn_softmax": "CNN softmax layer"}
@@ -61,16 +61,19 @@ def threshold_rates(y, probs, action_idx, reject_idx, t):
 
 
 def rejected_by_checks(predictor, cfg, labels, X, lms, pred):
-    """The live server's 'none of these' checks (common.Rejector, thumb_direction_ok, fingers_match)."""
-    far = predictor.rejector.is_far(X) if predictor.rejector is not None else np.zeros(len(X), bool)
-    sideways = np.array([not thumb_direction_ok(labels[k], lm, cfg) for k, lm in zip(pred, lms)], bool)
-    fingers = np.array([not fingers_match(labels[k], lm, cfg) for k, lm in zip(pred, lms)], bool) & ~sideways
-    return far, sideways, fingers
+    """The live server's 'none of these' checks (common.live_checks): which hands each one turns away."""
+    rej = predictor.rejector
+    dist = rej.distance(X) if rej is not None else np.zeros(len(X))
+    why = np.array([live_checks(labels[k], lm, d, rej.threshold if rej is not None else None, cfg)[1]
+                    for k, lm, d in zip(pred, lms, dist)])
+    return why == "unlike training", why == "thumb sideways", why == "fingers do not match"
 
 
 def thumb_rule(labels, cfg, pred, lms):
-    """The live server's palm / four decision by the thumb (common.palm_or_four)."""
-    return np.array([labels.index(palm_or_four(labels[k], lm, cfg)) for k, lm in zip(pred, lms)])
+    """The live server's answer changes by hand shape: an open hand is palm or four (common.open_hand),
+    the one and two shapes are one and two (common.number_shape), and the thumb decides palm or four (common.palm_or_four)."""
+    return np.array([labels.index(palm_or_four(number_shape(open_hand(labels[k], lm, cfg), lm, cfg), lm, cfg))
+                     for k, lm in zip(pred, lms)])
 
 
 def gated_rates(y, pred, rejected, action_idx):

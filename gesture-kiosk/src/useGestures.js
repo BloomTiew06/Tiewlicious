@@ -9,15 +9,19 @@ import { CONFIG } from './kiosk.js';
 // plus a small camera picture a few times a second for the on-screen preview:
 //   { "type": "preview", "jpeg": "<base64 JPEG, about 320 x 240>" }
 //
-// How selection works:
-//   number sign 1 to 4 -> highlights the box with that number
-//   thumbs up          -> presses the highlighted box, or the main button if nothing is highlighted
-//   thumbs down        -> clears the highlight, or goes back
+// How selection works (every sign is held CONFIG.HOLD_MS, 0.8 s):
+//   number sign 1 to 4 -> presses the box with that number straight away (a category, a food, a meal
+//                         option, + or −, a payment way, yes or no in the cancel box). There is no
+//                         second step: thumbs down goes back if it was the wrong one, and the cancel
+//                         box and the order check before payment are the checks for the big steps.
+//   thumbs up          -> the main button (add to order, review, place order)
+//   thumbs down        -> goes back (or leaves category mode)
 //   fist               -> moves the numbers to the food categories (fist again to come back)
 //   open palm          -> next page (wraps to page 1); in category mode it is the number 5
 // Keep holding thumbs up, thumbs down or open palm to do it again (CONFIG.REPEAT_MS): the ring
-// refills, and the gesture fires again when it is full. + and − repeat faster (STEP_REPEAT_MS).
-// The same sign as the last action (thumbs up, then thumbs up again) needs CONFIG.SAME_AGAIN_MS.
+// refills, and the gesture fires again when it is full. Holding the number of + or − repeats it
+// every CONFIG.STEP_REPEAT_MS. The same sign as the last action (category 2, then food 2) needs
+// CONFIG.SAME_AGAIN_MS, so a hand still up after one action does not set off the next by mistake.
 
 export const GESTURES = {
   thumbs_up: 'confirm',
@@ -30,7 +34,7 @@ export const GESTURES = {
 export const NUMBERS = { one: 1, peace: 2, three: 3, four: 4 };
 
 // Gestures that keep firing while held. Not fist (it toggles, so repeats would flip back and
-// forth) and not numbers (highlighting the same box again does nothing).
+// forth). Numbers repeat only on + and − (boxes marked `repeat`).
 const REPEATS = new Set(['thumbs_up', 'thumbs_down', 'open_palm']);
 
 // Lets a gesture "press" be logged as a gesture instead of a touch.
@@ -52,13 +56,19 @@ function readFrame(msg) {
 // Hand box [x, y, w, h] from 0 to 1 in the camera picture, if the pipeline sends one.
 const boxOf = (msg) => (msg.hands ?? []).find((h) => Array.isArray(h.box))?.box ?? null;
 const numberOf = (token) => (token && token[0] === 'n' ? Number(token.slice(1)) : null);
-// How long a new hold must last: numbers are quick; the same sign as the last action takes longer.
-const holdTime = (s, token) => {
-  if (numberOf(token)) return CONFIG.NUMBER_MS;
-  return token === s.lastFired ? CONFIG.SAME_AGAIN_MS : CONFIG.HOLD_MS;
-};
+// How long a new hold must last: the same sign as the last action takes longer.
+const holdTime = (s, token) => (token === s.lastFired ? CONFIG.SAME_AGAIN_MS : CONFIG.HOLD_MS);
 // The numbered box n in a zone ("main" or "cat"), if it is on screen.
 const boxEl = (kiosk, zone, n) => kiosk?.querySelector(`[data-zone="${zone}"][data-num="${n}"]`);
+// A press made by a gesture (logged as a gesture, not a touch).
+function press(el) {
+  viaGesture = true;
+  try {
+    el.click();
+  } finally {
+    viaGesture = false;
+  }
+}
 
 const fresh = () => ({
   hold: { token: null, start: 0, last: 0, fired: false, firedAt: 0 },
@@ -81,24 +91,23 @@ export function useGestures({ on, dispatch, kioskRef, screenKey, zoneLock = null
   const [preview, setPreview] = useState(null); // latest camera picture from the pipeline
 
   // zone: which set of numbered boxes the numbers point at ("main" or "cat")
-  // focus: the highlighted box number in that zone
-  const [sel, setSel] = useState({ zone: 'main', focus: null });
+  const [sel, setSel] = useState({ zone: 'main' });
   const selRef = useRef(sel);
   const select = useCallback((next) => {
     selRef.current = next;
     setSel(next);
   }, []);
-  useEffect(() => select({ zone: 'main', focus: null }), [screenKey, on, select]);
+  useEffect(() => select({ zone: 'main' }), [screenKey, on, select]);
 
   // How long a held gesture waits after firing before it fires again (null = it does not repeat).
   const repeatAfter = useCallback(
     (token) => {
-      if (!CONFIG.REPEAT_MS || !REPEATS.has(token)) return null;
-      const { zone, focus } = selRef.current;
-      const el = focus == null ? null : boxEl(kioskRef.current, zone, focus);
-      return token === 'thumbs_up' && el?.hasAttribute('data-repeat')
-        ? CONFIG.STEP_REPEAT_MS
-        : CONFIG.REPEAT_MS;
+      const n = numberOf(token);
+      if (n) {
+        const el = boxEl(kioskRef.current, lockRef.current ?? selRef.current.zone, n);
+        return el?.hasAttribute('data-repeat') ? CONFIG.STEP_REPEAT_MS : null;
+      }
+      return CONFIG.REPEAT_MS && REPEATS.has(token) ? CONFIG.REPEAT_MS : null;
     },
     [kioskRef],
   );
@@ -106,7 +115,6 @@ export function useGestures({ on, dispatch, kioskRef, screenKey, zoneLock = null
   // What a completed gesture does on the current screen.
   const act = useCallback(
     (token) => {
-      const { focus } = selRef.current;
       const zone = lockRef.current ?? selRef.current.zone;
       const kiosk = kioskRef.current;
       const box = (n) => boxEl(kiosk, zone, n);
@@ -116,42 +124,24 @@ export function useGestures({ on, dispatch, kioskRef, screenKey, zoneLock = null
       const n = token === 'open_palm' && zone === 'cat' ? 5 : numberOf(token);
       if (n) {
         const el = box(n);
-        if (el && !el.disabled) select({ zone, focus: n });
-        else gesture('notice', { key: 'noNumber', vars: { n } });
+        if (!el) return gesture('notice', { key: 'noNumber', vars: { n } });
+        if (el.disabled) return gesture('notice', { key: 'notAvailable' });
+        press(el);
+        // a category press always takes the numbers back to the food, even when it is the category
+        // already shown (the screen does not change then, so nothing else would switch them back)
+        if (zone === 'cat') select({ zone: 'main' });
         return;
       }
       if (token === 'fist') {
         if (lockRef.current) return; // categories are not reachable while a box is open
         if (!kiosk?.querySelector('[data-zone="cat"]'))
           return gesture('notice', { key: 'fistOnMenu' });
-        return select({ zone: zone === 'cat' ? 'main' : 'cat', focus: null });
+        return select({ zone: zone === 'cat' ? 'main' : 'cat' });
       }
-      if (token === 'thumbs_up') {
-        if (focus == null) {
-          if (zone === 'cat') return gesture('notice', { key: 'showNumberCategory' });
-          return gesture('confirm');
-        }
-        const el = box(focus);
-        if (!el || el.disabled) {
-          select({ zone, focus: null });
-          return gesture('notice', { key: 'notAvailable' });
-        }
-        // + and − stay highlighted so thumbs up can press them again
-        const keep = el.hasAttribute('data-repeat');
-        viaGesture = true;
-        try {
-          el.click();
-        } finally {
-          viaGesture = false;
-        }
-        // a category press always takes the numbers back to the food, even when it is the category
-        // already shown (the screen does not change then, so nothing else would switch them back)
-        if (!keep) select({ zone: zone === 'cat' ? 'main' : selRef.current.zone, focus: null });
-        return;
-      }
+      // the main button, in category mode too: someone done choosing goes straight to review
+      if (token === 'thumbs_up') return gesture('confirm');
       if (token === 'thumbs_down') {
-        if (focus != null) return select({ zone, focus: null });
-        if (zone === 'cat') return select({ zone: 'main', focus: null });
+        if (zone === 'cat') return select({ zone: 'main' });
         return gesture('back');
       }
       if (token === 'open_palm') return gesture('nextPage');
@@ -289,5 +279,5 @@ export function useGestures({ on, dispatch, kioskRef, screenKey, zoneLock = null
     };
   }, [on, feed]);
 
-  return { ...view, zone: zoneLock ?? sel.zone, focus: sel.focus, connected, preview };
+  return { ...view, zone: zoneLock ?? sel.zone, connected, preview };
 }

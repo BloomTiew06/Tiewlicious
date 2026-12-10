@@ -1,3 +1,8 @@
 node_modules/
 dist/
 *.log
+
+# Python environments
+.venv/
+__pycache__/
+

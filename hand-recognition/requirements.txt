@@ -1,0 +1,12 @@
+# Needs Python 3.10 to 3.13 (3.12 recommended). Python 3.14 has no stable TensorFlow wheel yet.
+tensorflow>=2.16,<2.22      # CNN (Section 3.3.2); includes Keras 3
+mediapipe>=0.10.20          # hand landmarks (Section 3.3.1), Tasks API
+opencv-python>=4.8          # frame capture, colour conversion, resizing, drawing (Section 3.3.1)
+scikit-learn>=1.4           # Decision Tree, cross-validation, metrics (Section 3.3.3)
+numpy>=1.26
+pandas>=2.0                 # sample manifest and result tables
+matplotlib>=3.8             # confusion matrices and training curves for the report
+pyyaml>=6.0                 # config.yaml
+joblib>=1.3                 # saves the trained Decision Tree
+websockets>=12              # link to the React kiosk (Table 6)
+pywebview>=5.0               # kiosk app window for start_kiosk.py (uses Edge WebView2, built into Windows)
