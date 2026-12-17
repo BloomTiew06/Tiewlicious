@@ -1,12 +1,11 @@
 # Tiewlicious: Gesture-Based Self-Service Kiosk
 
-A fast food ordering kiosk that customers can use **by touch or by static hand gestures** on every screen. It is designed to make self-service kiosks easier to use for people who cannot or prefer not to touch the screen, including deaf and mute customers.
+A fast food ordering kiosk that customers can use **by touch or by static hand gestures** on every screen. It is designed to make self-service kiosks easier to use for people with accessibility challenges, and for anyone who cannot or prefers not to touch a shared screen.
 
-> **Capstone Project 2 (CP2)**, Bachelor of Computer Science, Sunway University
-> **Author:** Tiew Ying Er (23008444)
+> **Capstone Project:** *Gesture-Based Interaction System for Accessible Self-Service Kiosks*  
+> Bachelor of Science (Honours) in Computer Science, School of Computing and Artificial Intelligence, Faculty of Engineering and Technology, Sunway University  
+> **Author:** Tiew Ying Er (23008444)  
 > **Supervisor:** Dr Azizzeanna Hassan
->
-> CP2 builds and evaluates the system proposed in CP1, *Gesture-Based Interaction for Accessible Self-Service Kiosks*.
 
 ## Contents
 
@@ -21,7 +20,7 @@ A fast food ordering kiosk that customers can use **by touch or by static hand g
 9. [Running the kiosk](#running-the-kiosk)
 10. [Training the gesture model](#training-the-gesture-model)
 11. [Results](#results)
-12. [Design decisions beyond the CP1 proposal](#design-decisions-beyond-the-cp1-proposal)
+12. [Key design decisions](#key-design-decisions)
 13. [Configuration](#configuration)
 14. [Privacy](#privacy)
 15. [Known limitations](#known-limitations)
@@ -31,7 +30,29 @@ A fast food ordering kiosk that customers can use **by touch or by static hand g
 
 ## About the project
 
-Touchscreen kiosks are now standard in fast food restaurants, but they assume every customer can see, reach and comfortably touch the screen. This project adds a second way to order: a webcam reads a small set of static hand signs, and every touch action on the kiosk can also be done with a gesture.
+### The problem
+
+Self-service kiosks are now the main way to order in many fast food restaurants. They are fast for most people, but they assume every customer can see the screen, reach it and comfortably tap it. For people with accessibility challenges, a touchscreen kiosk can be hard to use on their own, and ordering at the counter is not always easier when communicating with staff is difficult. Kiosks offer few other ways to order, and shared touchscreens that hundreds of people tap each day also raise hygiene concerns.
+
+### The idea
+
+Tiewlicious is a working kiosk for a fictional fast food shop that adds a second, touch-free way to order. A webcam watches for a small set of static hand signs, and **every action that can be done by touch can also be done by gesture**. Customers do not need to learn sign language or wave their hands in the air: they show a number to pick a numbered box, a thumbs up to confirm, a thumbs down to go back, a fist to switch to the food categories and an open palm to turn the page.
+
+Touch always keeps working, so the kiosk serves everyone. Customers who prefer gestures can choose them at the start or switch them on mid-order.
+
+### Aim
+
+To design, build and evaluate a gesture-based self-service kiosk that:
+
+- recognises static hand gestures from an ordinary webcam accurately and fast enough for real-time use,
+- lets a customer complete a whole order (choose food, change options, review, pay) by gesture alone,
+- guards against accidental actions, with hold timers, a confidence threshold and checks that reject hands that are not making a sign,
+- respects privacy, with the camera off until the customer agrees and no images saved, and
+- is tested for accuracy, speed, false triggers, lighting and user acceptance.
+
+The project sits in Human-Computer Interaction, covering gesture recognition, kiosk usability and accessibility, and supports UN Sustainable Development Goals 3 (good health and well-being), 9 (industry, innovation and infrastructure) and 10 (reduced inequalities).
+
+### The system
 
 The system has two parts in one repository:
 
@@ -54,19 +75,6 @@ A launcher, `start_kiosk.py`, starts both and opens the kiosk in its own app win
 - **Full flow:** welcome, camera question, gesture guide, language, menu (5 categories, 25 items), item options, order review, payment (simulated) and order number.
 
 ## How it works
-
-```mermaid
-flowchart LR
-    A["Webcam"] --> B["OpenCV<br/>frame capture"]
-    B --> C["MediaPipe<br/>21 hand landmarks"]
-    C --> D["Pre-processing<br/>128 x 128 grey crop,<br/>hand mask"]
-    D --> E["CNN<br/>128-value features"]
-    E --> F["Random Forest<br/>25 Decision Trees"]
-    F --> G["Live checks<br/>finger shape, thumb direction,<br/>unlike training, palm or four"]
-    G --> H["5-frame vote"]
-    H -->|"WebSocket<br/>ws://localhost:8765"| I["React kiosk<br/>hold timers, actions"]
-    I -->|"camera on / off"| A
-```
 
 1. **Detect.** OpenCV reads each camera frame. Dark frames are denoised and brightened, then MediaPipe finds one hand and its 21 landmarks.
 2. **Pre-process.** The hand is cropped to 128 x 128, the background is masked out using the landmarks, and the crop is turned grey and contrast-normalised, so the model learns finger shape rather than skin tone, lighting or background.
@@ -112,19 +120,7 @@ The kiosk owns the session (consent, timers, gesture-to-action mapping). The Pyt
 
 ## Ordering flow
 
-```mermaid
-flowchart LR
-    W["Welcome"] -->|"Order by Touch"| L1["Language"]
-    W -->|"Order with Gestures"| C["Camera question"]
-    C -->|"Yes, turn on camera"| G["Gesture guide"]
-    C -->|"No, use touch"| L1
-    G --> L2["Language<br/>(show 1, 2 or 3)"]
-    L1 --> M["Menu"]
-    L2 --> M
-    M --> I["Item and options"] --> M
-    M --> R["Review order"] --> P["Place order"] --> Pay["Payment<br/>(simulated)"] --> D["Order number"]
-    D -->|"after 20 s or Finish"| W
-```
+Welcome → (camera question → gesture guide, for gestures) → language → menu → item and options → review order → place order → payment (simulated) → order number → back to welcome.
 
 - **Order by Touch** never turns the camera on. A touch customer can still press **Activate Gesture** mid-order: the kiosk asks about the camera in their language, shows the guide and returns to the order.
 - **Order with Gestures** turns the camera on at the camera question, so the guide and the language screen already work by gesture.
@@ -320,22 +316,22 @@ From `hand-recognition/reports/step5/summary.md`: 1,167 test hands (from 51 grou
 
 The same people can appear in both train and test, because the photos have no person labels, so these scores are optimistic for new users. User acceptance testing with real participants covers that.
 
-## Design decisions beyond the CP1 proposal
+## Key design decisions
 
-| Change | Why |
+| Decision | Why |
 |---|---|
-| Number signs and holds instead of a pointing cursor and swipes | One static sign picks a box directly; no cursor to steer and no motion to time |
-| Random Forest instead of a single Decision Tree | The single tree fell short of the CNN's softmax layer. 25 trees beat it and take about 2 ms per hand; 50 trees gave the same accuracy but pushed frame time to 99 ms |
-| Landmark-based hand mask as background subtraction | Still photos have no empty background frame to subtract, so the background is removed with a hand outline built from the 21 landmarks |
-| Grey, contrast-normalised crop | The first CNN learned skin tone and background instead of finger shape; changing only those dropped test accuracy from 100% to under 50% |
-| Finger-spread augmentation | The photos only showed narrow Vs, so a wide "two" was rejected. Training now fans the fingers apart and together |
-| Finger check and landmark rules | The classifier always names one of eight gestures, so an L shape or a relaxed hand came out as "one". The answer now only counts when each finger's open or folded state agrees with it |
-| Full confidence for shape-confirmed answers | A held palm hovered around 0.8 and kept restarting its hold; a confirmed shape is now sent at 1.0 (palm frames acted on: 86 to 89% → 100%) |
-| Low-light step | In dim light the camera's grain stopped MediaPipe; dark frames are now denoised and brightened first |
-| Per-version split | Splitting by class alone left some version folders out of the test set |
-| Camera on/off messages from the kiosk | The camera belongs to the Python process, so the kiosk must be able to open and close it (Section 3.2) |
+| Number signs and holds, no pointing cursor or swipes | One static sign picks a box directly, with no cursor to steer and no movement to time, which is easier to learn and harder to trigger by accident |
+| Hybrid CNN + Random Forest | The CNN learns what a hand looks like; the forest of 25 Decision Trees makes the final call. It scored higher than a single tree and the CNN's own softmax layer, and takes about 2 ms per hand (50 trees gave the same accuracy but pushed frame time to 99 ms) |
+| Background removed with a hand outline | Photos have no empty background frame to subtract, so the background is masked out using a hand outline built from the 21 landmarks |
+| Grey, contrast-normalised hand crop | A model trained on colour photos learned skin tone and background instead of finger shape (accuracy fell from 100% to under 50% when only those changed). A grey crop makes it learn the shape of the hand |
+| Finger-spread augmentation | The photos only showed narrow Vs, so a wide "two" was rejected. During training the fingers are fanned apart and together so the spread stops mattering |
+| Finger check and landmark rules | A classifier always names one of its gestures, so an L shape or a relaxed hand could come out as "one". An answer only counts when each finger's open or folded state agrees with it |
+| Full confidence for shape-confirmed answers | A held palm hovered around 0.8 confidence and kept restarting its hold. A sign the finger check confirms is sent at 1.0 (palm frames acted on: 86 to 89% → 100%) |
+| Low-light step | In dim light the camera's grain stopped MediaPipe finding the hand, so dark frames are denoised and brightened first |
+| Each version folder split on its own | Every way of making a sign appears in training, validation and test, so a weak version cannot hide in the class average |
+| Kiosk controls the camera | The camera belongs to the Python process, so the kiosk sends camera on and off messages to match the customer's consent and the timeout |
 | 5-frame majority vote | One misread frame would otherwise restart the 0.8 s hold |
-| `false_trigger_test.py` | The dataset has no non-command hands, so step 5 cannot measure false triggers on its own |
+| A separate false trigger test | The dataset has no photos of non-command hands, so `false_trigger_test.py` measures false actions live, with the kiosk's own hold rules |
 
 ## Configuration
 
@@ -362,14 +358,13 @@ The same people can appear in both train and test, because the photos have no pe
 - **Static signs only.** Swipes and pointing were left out.
 - **Payment is simulated.** No real payment is taken.
 - **Windows only.** The launcher and app window are written for Windows.
-- **Translations.** The Bahasa Melayu and Chinese text should be checked by native speakers.
 
 ## Acknowledgements
 
 - [MediaPipe](https://ai.google.dev/edge/mediapipe) by Google, for hand landmark detection
 - [Tabler Icons](https://tabler.io/icons) (MIT licence)
 - [Atkinson Hyperlegible Next](https://www.brailleinstitute.org/freefont/) by the Braille Institute, and Noto Sans SC by Google Fonts
-- Gesture images: public hand gesture datasets from Kaggle, plus the author's own webcam photos for thumbs up
+- Gesture images: public hand gesture datasets from Kaggle, plus the author's own webcam photos for thumbs up and thumbs down
 - Dr Azizzeanna Hassan for supervision, and everyone who took part in the survey and user testing
 
 ---
