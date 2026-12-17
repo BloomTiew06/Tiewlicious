@@ -987,9 +987,14 @@ output {
   color: #fff;
 }
 .hint-icon b {
-  font-size: 26px;
+  font-size: 30px;
   font-weight: 800;
   white-space: nowrap;
+}
+.palm-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
 }
 .ring {
   position: absolute;

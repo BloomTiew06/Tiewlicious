@@ -57,15 +57,19 @@ const H = 1920;
 // A raised fist seen from the front, like the ✊ emoji: four folded fingers on top, the thumb
 // across them, the wrist and cuff below. Drawn in the same line style as the Tabler icons, which
 // have no fist (their "hand grab" is an open, grabbing hand).
+// The drawing is narrower than the thumbs, so the view is zoomed in 1.15x around its centre
+// (12.5, 13.25) to make it look the same size, with the line thinned by the same amount.
+const FIST_ZOOM = 1.15;
 function IconFist({ size = 24, stroke = 2 }) {
+  const side = 24 / FIST_ZOOM;
   return (
     <svg
       width={size}
       height={size}
-      viewBox="0 0 24 24"
+      viewBox={`${12.5 - side / 2} ${13.25 - side / 2} ${side} ${side}`}
       fill="none"
       stroke="currentColor"
-      strokeWidth={stroke}
+      strokeWidth={stroke / FIST_ZOOM}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
@@ -82,6 +86,17 @@ function IconFist({ size = 24, stroke = 2 }) {
   );
 }
 
+// The open palm sign. Tabler's raised hand is taller than the thumbs, so it is drawn at 90% inside a
+// box of the full size (the line kept as thick as the others).
+const PALM_SCALE = 0.9;
+function IconPalm({ size = 24, stroke = 2 }) {
+  return (
+    <span className="palm-icon" style={{ width: size, height: size }}>
+      <IconHandStop size={size * PALM_SCALE} stroke={stroke / PALM_SCALE} />
+    </span>
+  );
+}
+
 // Gestures in the order the guide and the bottom bar list them.
 // Their action text lives in i18n.js as guide_<key>. Numbers have no hand picture: they show 1–4.
 const GUIDE = [
@@ -89,7 +104,7 @@ const GUIDE = [
   { key: 'thumbs_up', Icon: IconThumbUp },
   { key: 'thumbs_down', Icon: IconThumbDown },
   { key: 'fist', Icon: IconFist },
-  { key: 'open_palm', Icon: IconHandStop },
+  { key: 'open_palm', Icon: IconPalm },
 ];
 const ICON = Object.fromEntries(GUIDE.map((g) => [g.key, g.Icon]));
 
@@ -376,7 +391,7 @@ function GestureBar({ screen, g }) {
           return (
             <div key={key} className={`hint ${active ? 'active' : ''} ${text ? '' : 'unused'}`}>
               <span className="hint-icon">
-                {key === 'number' ? <b>{g.shownNumber ?? range}</b> : <Icon size={40} />}
+                {key === 'number' ? <b>{g.shownNumber ?? range}</b> : <Icon size={50} />}
                 {active && <Ring progress={g.progress} size={80} stroke={6} />}
               </span>
               <span className="hint-name">{t(`g_${key}`)}</span>
@@ -514,7 +529,7 @@ function Pager({ page, pages, dispatch }) {
       >
         <IconChevronLeft size={56} />
       </Btn>
-      <GestureTag Icon={IconHandStop}>{t('palmNextPage')}</GestureTag>
+      <GestureTag Icon={IconPalm}>{t('palmNextPage')}</GestureTag>
       <Btn
         kind="round"
         aria-label={t('nextPage')}

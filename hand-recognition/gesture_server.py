@@ -51,7 +51,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from common import (HAND_CONNECTIONS, GesturePredictor, HandDetector, enhance_low_light, kiosk_label, load_config,
+from common import (HAND_CONNECTIONS, GesturePredictor, HandDetector, enhance_low_light, finger_states, kiosk_label,
+                    load_config, thumb_reach,
                     make_hand_sample)
 
 
@@ -125,7 +126,10 @@ class Pipeline:
         labels = self.predictor.labels
         info.update(label=label, raw_label=raw, conf=sconf, **tm,      # raw: this frame alone, before the vote
                     model_1=labels[first], model_1_p=float(full[first]),
-                    model_2=labels[second], model_2_p=float(full[second]))
+                    model_2=labels[second], model_2_p=float(full[second]),
+                    thumb_reach=round(thumb_reach(lmc), 2), lm=json.dumps(np.round(lmc[:, :2].astype(float), 1).tolist()))
+        if self.cfg.get("finger_check"):                                # index to little: 1 open, 0 folded, ? unclear
+            info["fingers"] = finger_states(lmc, self.cfg["finger_check"])[0]
         return done([{"label": kiosk_label(self.cfg, label), "confidence": round(sconf, 3), "box": box}])
 
 
@@ -251,10 +255,12 @@ def main():
     if args.log:
         log_f = open(args.log, "w", newline="")
         # label: what the kiosk is sent (after the 5-frame vote); raw: this frame; model_1/2: the model's top two
-        # before the checks; rejected: why a frame became no_gesture; distance vs limit: the "none of these" check
+        # before the checks; rejected: why a frame became no_gesture; distance vs limit: the "none of these" check;
+        # fingers: index to little, 1 open, 0 folded, ? unclear; thumb_reach: palm (>= 1.2) or four;
+        # landmarks: the hand's 21 points in the crop, so the rules can be replayed on this hand later
         log_w = csv.DictWriter(log_f, ["frame", "hand", "label", "conf", "raw", "model_1", "model_1_p", "model_2",
-                                       "model_2_p", "rejected", "distance", "limit", "low_light", "mp_ms", "cnn_ms",
-                                       "tree_ms", "total_ms"])
+                                       "model_2_p", "rejected", "distance", "limit", "fingers", "thumb_reach",
+                                       "low_light", "mp_ms", "cnn_ms", "tree_ms", "total_ms", "landmarks"])
         log_w.writeheader()
     limit = round(pipe.predictor.rejector.threshold, 2) if pipe.predictor and pipe.predictor.rejector else ""
     snap_dir, last_snap = None, 0.0
@@ -307,7 +313,8 @@ def main():
                                 **{k: info.get(k, "") for k in ("model_1", "model_2")},
                                 **{k: round(info[k], 3) for k in ("model_1_p", "model_2_p") if k in info},
                                 "distance": round(info["distance"], 2) if "distance" in info else "",
-                                "limit": limit, "low_light": info["low_light"],
+                                "limit": limit, "low_light": info["low_light"], "fingers": info.get("fingers", ""),
+                                "thumb_reach": info.get("thumb_reach", ""), "landmarks": info.get("lm", ""),
                                 **{k: round(info.get(k, 0.0), 2) for k in ("mp_ms", "cnn_ms", "tree_ms", "total_ms")}})
             if snap_dir and info["crop"] is not None and now - last_snap >= 0.5:
                 cv2.imwrite(str(snap_dir / f"{n:05d}_{info.get('raw_label', 'hand')}.jpg"), info["crop"])
