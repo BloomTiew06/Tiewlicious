@@ -1,10 +1,10 @@
 # Tiewlicious: Gesture-Based Self-Service Kiosk
 
-A fast food ordering kiosk that customers can use **by touch or by static hand gestures** on every screen. It is designed to make self-service kiosks easier to use for people with accessibility challenges, and for anyone who cannot or prefers not to touch a shared screen.
+A fast food ordering kiosk prototype that customers can use **by touch or by static hand gestures** on every screen. It is designed to make self-service kiosks easier to use for people with accessibility challenges, and for anyone who cannot or prefers not to touch a shared screen.
 
 > **Capstone Project:** *Gesture-Based Interaction System for Accessible Self-Service Kiosks*  
+> **Author:** Tiew Ying Er (23008444)  
 > Bachelor of Science (Honours) in Computer Science, School of Computing and Artificial Intelligence, Faculty of Engineering and Technology, Sunway University  
-> **Author:** Tiew Ying Er
 
 ## Contents
 
@@ -23,7 +23,8 @@ A fast food ordering kiosk that customers can use **by touch or by static hand g
 13. [Configuration](#configuration)
 14. [Privacy](#privacy)
 15. [Known limitations](#known-limitations)
-16. [Acknowledgements](#acknowledgements)
+16. [Future work](#future-work)
+17. [Acknowledgements](#acknowledgements)
 
 ---
 
@@ -39,15 +40,11 @@ Tiewlicious is a working kiosk for a fictional fast food shop that adds a second
 
 Touch always keeps working, so the kiosk serves everyone. Customers who prefer gestures can choose them at the start or switch them on mid-order.
 
-### Aim
+### Objectives
 
-To design, build and evaluate a gesture-based self-service kiosk that:
-
-- recognises static hand gestures from an ordinary webcam accurately and fast enough for real-time use,
-- lets a customer complete a whole order (choose food, change options, review, pay) by gesture alone,
-- guards against accidental actions, with hold timers, a confidence threshold and checks that reject hands that are not making a sign,
-- respects privacy, with the camera off until the customer agrees and no images saved, and
-- is tested for accuracy, speed, false triggers, lighting and user acceptance.
+1. To identify and evaluate the gesture-based interaction system with a diverse range of users, including the general public and individuals with accessibility challenges.
+2. To design and develop a gesture-based interaction system for self-service kiosks in fast food restaurants that every individual can use, whether through gesture or touchscreen interaction.
+3. To evaluate and implement suitable technology for the development of a gesture-based interaction system for a self-service kiosk at fast food restaurants.
 
 The project sits in Human-Computer Interaction, covering gesture recognition, kiosk usability and accessibility, and supports UN Sustainable Development Goals 3 (good health and well-being), 9 (industry, innovation and infrastructure) and 10 (reduced inequalities).
 
@@ -60,7 +57,9 @@ The system has two parts in one repository:
 | Kiosk app | `gesture-kiosk/` | React app: every screen, the ordering session, the gesture rules and the on-screen camera view |
 | Gesture recogniser | `hand-recognition/` | Python: MediaPipe finds the hand, a CNN turns it into features, a Random Forest names the gesture, and a WebSocket server sends the answer to the kiosk |
 
-A launcher, `start_kiosk.py`, starts both and opens the kiosk in its own app window.
+A launcher, `start_kiosk.py`, starts both and opens the kiosk in its own app window. Everything runs on one computer with a standard RGB webcam and no GPU. The kiosk screens are built for a 1080 x 1920 portrait display, the format of a typical fast food ordering kiosk.
+
+The system was built with an Agile approach over seven development cycles (dataset, interface, CNN, tree classifiers, server integration, session logic, evaluation), each ending with its own test before the next part was added.
 
 ## Features
 
@@ -70,14 +69,16 @@ A launcher, `start_kiosk.py`, starts both and opens the kiosk in its own app win
 - **Three languages:** English, Bahasa Melayu and 中文. The order is kept if the language is changed mid-order.
 - **Live gesture help.** While gestures are on, the bottom bar shows a mirrored camera view and all five gestures with what each one does on the current screen.
 - **Cancel order** from the top bar or with thumbs down on the menu, behind a confirmation box.
-- **Camera privacy.** The camera stays off until the customer agrees, and turns off at timeout, cancel and the end of the order.
+- **Clear visual feedback.** A status line names the sign being read ("3", "Thumbs up"), or shows "Sign not clear" or "Hold your hand in the box". All feedback is visual.
+- **Camera privacy.** The camera stays off until the customer agrees, and turns off at timeout, on cancel, after payment and if the kiosk disconnects.
+- **Touch-only fallback.** If the camera or the model fails, the kiosk still takes orders by touch.
 - **Full flow:** welcome, camera question, gesture guide, language, menu (5 categories, 25 items), item options, order review, payment (simulated) and order number.
 
 ## How it works
 
 1. **Detect.** OpenCV reads each camera frame. Dark frames are denoised and brightened, then MediaPipe finds one hand and its 21 landmarks.
 2. **Pre-process.** The hand is cropped to 128 x 128, the background is masked out using the landmarks, and the crop is turned grey and contrast-normalised, so the model learns finger shape rather than skin tone, lighting or background.
-3. **Extract features.** A TensorFlow/Keras CNN takes the crop and the landmark values and outputs 128 numbers that describe the hand.
+3. **Extract features.** A two-branch TensorFlow/Keras CNN outputs 128 numbers that describe the hand. The image branch passes the crop through four convolution blocks (32, 64, 128 and 128 filters); the landmark branch takes the 63 landmark values (21 points x 3), normalised so the same hand gives the same values near or far from the camera. The network has 642,984 parameters, small enough to run without a GPU.
 4. **Classify.** A scikit-learn Random Forest of 25 Decision Trees names the gesture from those features. A single Decision Tree is also trained for comparison and for its readable rules.
 5. **Check.** The answer becomes `no_gesture` if the hand is unlike anything in training, a thumb sign is tilted too far, or the fingers do not match the sign. The thumb's reach decides palm (5) or four.
 6. **Smooth.** A 5-frame majority vote steadies the answer. The server sends it about 15 times a second, plus a small camera preview about 10 times a second.
@@ -273,7 +274,17 @@ All scripts read `hand-recognition/config.yaml` and run from the `hand-recogniti
 
 ### Dataset
 
-8 classes x 1,000 images = 8,000 images. Each class is built from several version folders (different ways of making the sign, from different sources). Put them in:
+8 classes x 1,000 images = 8,000 images, taken from 12,454 available images in 22 version folders. No single public dataset had all eight gestures, so the images come from four Kaggle datasets (see [Acknowledgements](#acknowledgements)). Suitable thumbs photos were scarce online, so the author photographed thumbs up (661 images) and thumbs down (764 images) with a laptop webcam.
+
+Each class keeps its different ways of making the sign in separate version folders (for example three fingers raised, or the thumb and index touching for "three"), all sharing one label. Step 1 gives every version an equal share of the 1,000.
+
+| Split | Images |
+|---|---|
+| Training | 5,653 (71%) |
+| Validation | 1,180 (15%) |
+| Test | 1,167 (15%) |
+
+Put the images in:
 
 ```text
 hand-recognition/data/gestures/<class>/<version folder>/*.jpg
@@ -292,28 +303,58 @@ Class folder names must match `classes` in `config.yaml`. Step 1 takes an equal 
 | 3 | `python step3_train_cnn.py` (`--epochs 3` for a trial) | Trains the CNN and tests its features on their own | Validation F1 of 0.85 or more |
 | 4 | `python step4_train_decision_tree.py` | Tunes the Decision Tree and Random Forest by 5-fold cross-validation; builds the "unlike training" check | Forest at or above the CNN's own softmax layer |
 | 5 | `python step5_evaluate.py` (run once, at the end) | Test accuracy, precision, recall, F1, confusion matrices, the 0.8 rule, time per stage, normal / dim / bright light | Results in `reports/step5/summary.md` |
-| 6 | `python false_trigger_test.py --live --seconds 120 --preview` | Moves relaxed hands in front of the camera and counts every action the kiosk would have fired | False triggers 5% or less; rerun step 5 so its summary quotes the result |
+| 6 | `python false_trigger_test.py --live --seconds 300 --preview` | Moves relaxed hands in front of the camera and counts every action the kiosk would have fired | False triggers 5% or less; rerun step 5 so its summary quotes the result |
 
 If step 4 shows two gestures badly confused, merge or drop one in `config.yaml` and rerun from step 1, before step 5.
 
 ## Results
 
-From `hand-recognition/reports/step5/summary.md`: 1,167 test hands (from 51 groups of people or runs of frames) that were not used in training.
+All training and testing ran on one laptop (AMD Ryzen 5, 16 GB RAM, CPU only).
 
-| Model | Accuracy | Precision | Recall | F1 | Wrong action at 0.8 |
+### Recognition (test set)
+
+1,167 test images (from 51 groups of people or runs of frames) that were not used in training or tuning.
+
+| Model | Accuracy | Precision | Recall | F1 | Wrong label at 0.8 |
 |---|---|---|---|---|---|
-| **CNN + Random Forest (live)** | **99.3%** | **99.3%** | **99.2%** | **99.3%** | **0.1%** |
-| CNN + Decision Tree | 98.6% | 98.6% | 98.6% | 98.5% | 1.4% |
-| CNN softmax layer alone | 99.0% | 99.0% | 98.9% | 98.9% | 0.2% |
+| **CNN + Random Forest (live)** | **99.3%** | **99.3%** | **99.2%** | **0.993** | **0.1%** |
+| CNN + Decision Tree | 98.6% | 98.6% | 98.6% | 0.985 | 1.4% |
+| CNN softmax layer alone | 99.0% | 99.0% | 98.9% | 0.989 | 0.2% |
 
-- **With the live checks:** 1.5% of test hands become `no_gesture`; the rest are 99.7% correct, with 0.3% wrong actions.
+- **With the live checks:** 1.5% of test hands become `no_gesture`; 99.7% of the accepted hands are correct.
 - **Other hand (mirrored test):** 99.1% before the checks, 99.7% of accepted hands with them.
-- **Speed (median per hand, dataset run):** MediaPipe 65.8 ms, CNN 52.1 ms, Random Forest 1.9 ms.
-- **Lighting:** MediaPipe found the hand in 100% of normal, 96.2% of bright and 87.5% of dim photos. The low-light step raised dim detection from 35.6% to 87.5%.
-- **False triggers (live, 120 s of relaxed hands):** 1 false action, 0.5 per minute; 1.1% of hand frames were accepted as a command. This was measured on 23 Nov 2026 with the earlier hold times (1 s and 2 s).
-- **Weakest version folders:** thumbs_down_v2 (90.5%) and three_v5, the thumb-and-index three (92.0%).
+- **Weakest gestures:** thumbs down (97.2% recall) and three (97.5%); every other gesture is 99.3% or above. The weakest version folders are thumbs_down_v2 (90.5%) and three_v5, the thumb-and-index three (92.0%).
+- **Lighting (simulated):** hands found and correctly classified in 97.5% of normal, 93.8% of bright and 74.7% of dim photos. The low-light step raised dim detection from 35.6% to 87.5%.
 
-The same people can appear in both train and test, because the photos have no person labels, so these scores are optimistic for new users. User acceptance testing with real participants covers that.
+### Live system
+
+- **Speed:** median 74.5 ms per frame over 1,864 live frames (MediaPipe 16.6 ms, CNN 53.0 ms, Random Forest 2.4 ms); 95% of frames took 88.0 ms or less.
+- **False triggers:** in a 300 s live test with no intended commands, 15.5% of hand frames would have been accepted as a command, and 4 unintended actions would have occurred (0.8 per minute), mostly fist and open palm.
+- **Functional tests:** all 14 passed.
+
+### User acceptance test
+
+Nine participants from the general public (classmates and friends of the author) used the kiosk in a classroom between 9 and 15 December 2026. After two touches to start (Order with Gestures, then Yes to the camera), they did all five tasks by gesture: start an order, add an item, add a burger as a set, change a quantity and remove an item, then check out and pay.
+
+- All nine completed all five tasks; 82.2% of the 45 attempts needed no help.
+- Three of the five tasks met the 80% independent completion target (Task 4, changing the cart, was lowest at 66.7%).
+- Mean System Usability Scale (SUS) score: **76.1**, above the benchmark of 68.
+- "The hand gestures were easy to learn" was the highest-rated acceptance statement (4.44 out of 5). Recognition accuracy was the main concern after use, but still below neutral on average.
+
+### Against the targets
+
+| Metric | Target | Result | Status |
+|---|---|---|---|
+| Test accuracy | 90% or more | 99.3% | Met |
+| Macro F1 | 0.88 or more | 0.993 | Met |
+| Wrong label at the 0.8 threshold | 3% or less | 0.1% | Met |
+| Hybrid vs CNN softmax baseline | Equal or higher | 99.3% vs 99.0% | Met |
+| False triggers (live) | 5% or less of hand frames | 15.5% | Not met |
+| Median time per frame (live) | 100 ms or less | 74.5 ms | Met |
+| Found and correct in dim light | 70% or more | 74.7% | Met |
+| Functional tests | All pass | 14 of 14 | Met |
+| Tasks completed without help | 80% per task | 3 of 5 tasks | Partly met |
+| SUS score | 68 or more | 76.1 | Met |
 
 ## Key design decisions
 
@@ -351,18 +392,30 @@ The same people can appear in both train and test, because the photos have no pe
 
 ## Known limitations
 
-- **No "no gesture" training class.** Relaxed or random hands are filtered by the live checks, not by a class of their own.
-- **Dim light.** Detection drops to 87.5% and correct answers to 74.7% in dim light, even with the low-light step.
-- **Optimistic test split.** The same people can appear in train and test (see [Results](#results)).
-- **Static signs only.** Swipes and pointing were left out.
-- **Payment is simulated.** No real payment is taken.
+- **False triggers.** The kiosk accepted 15.5% of hand frames when no command was intended, above the 5% target.
+- **Target users not yet tested.** No participants with accessibility challenges could be recruited, so the user test covers the general public only.
+- **Small, controlled user test.** Nine participants in a quiet classroom, using gesture mode only, so the results cannot be generalised to all kiosk users or compared with touch.
+- **Optimistic test split.** The public datasets have no person labels, so the same people can appear in train and test (see [Results](#results)).
+- **Dim light.** Lighting was only simulated; 74.7% of dim-light hands were found and correctly classified, and real dim rooms may be harder.
+- **Single user, laptop hardware.** Live tests were run by one person on a development laptop, not on kiosk hardware or with other people in view.
+- **Static signs only.** Swipes, pointing and sign language are not supported, and customers cannot choose their own gestures.
 - **Windows only.** The launcher and app window are written for Windows.
+
+## Future work
+
+- Test the kiosk with people who have accessibility challenges, ideally with a Malaysian Sign Language (BIM) interpreter present.
+- Reduce false triggers: a longer hold for fist and open palm, accepting confirmed signs only inside the guide box, and ignoring hands in the background.
+- Rebuild the dataset from many people of different ages, skin tones and hand sizes, with a person label on every image and real low-light photos.
+- Move to kiosk hardware and convert the CNN to TensorFlow Lite, and review hold times to balance safety and speed.
+- Make removing an item clearer, highlight the active gesture in the reference strip, and repeat the user test with more varied participants and both touch and gesture.
 
 ## Acknowledgements
 
 - [MediaPipe](https://ai.google.dev/edge/mediapipe) by Google, for hand landmark detection
 - [Tabler Icons](https://tabler.io/icons) (MIT licence)
 - [Atkinson Hyperlegible Next](https://www.brailleinstitute.org/freefont/) by the Braille Institute, and Noto Sans SC by Google Fonts
+- Gesture images from four Kaggle datasets: *Hands and Palm Images Dataset* (Shyambhu Mukherjee, 2020), *Hand Gesture Detection System* (Sagar Maru, 2024), *Hand Gesture Recognition Dataset (0-9, a-z)* (Sravana Charan, 2025) and *Hand Sign Gesture Dataset (A-Z and 0-9)* (Debabrata Kuiry, 2026), plus the author's own webcam photos for thumbs up and thumbs down
+- Dr Azizzeanna Hassan for supervision, and everyone who took part in the survey and user testing
 - Gesture images: public hand gesture datasets from Kaggle, plus the author's own webcam photos for thumbs up and thumbs down
 
 ---

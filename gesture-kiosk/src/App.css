@@ -394,8 +394,13 @@ body {
   font-size: 28px;
 }
 .guide-tri .lead .tri-other {
-  font-size: 26px;
+  font-size: 1em; /* the same size as the English line */
   font-weight: 400;
+}
+/* The sentence in all three languages, one line each. English is the longest (926 of the 968 px at
+   31px), so all three take that size: the same size, and none wraps. */
+.guide-tri .lead.tri {
+  font-size: 31px;
 }
 /* the first guide has two extra lines per sign, so its rows and buttons are a little tighter */
 .guide-tri .guide {

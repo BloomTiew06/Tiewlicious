@@ -45,14 +45,12 @@ from common import (GesturePredictor, HandDetector, detect_annotated_hand, kiosk
 
 IMAGE_TYPES = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
 
-# Copied from gesture-kiosk/src/kiosk.js (CONFIG) and useGestures.js. Keep them in step.
 KIOSK = {
     "MIN_CONFIDENCE": 0.8,
-    "HOLD_MS": 1000,         # thumbs up, thumbs down, fist, open palm
-    "NUMBER_MS": 500,        # number signs
+    "HOLD_MS": 800,          # every sign is held 0.8 s (kiosk.js HOLD_MS)
     "FRAME_GAP_MS": 250,     # a hold ends if no matching frame arrives within this gap
-    "SAME_AGAIN_MS": 2000,   # the same sign as the last action needs a longer hold
-    "REPEAT_MS": 2000,       # thumbs up, thumbs down and open palm fire again while held
+    "SAME_AGAIN_MS": 1600,   # the same sign as the last action needs a longer hold
+    "REPEAT_MS": 1600,       # thumbs up, thumbs down and open palm fire again while held
 }
 GESTURES = {"thumbs_up", "thumbs_down", "fist", "open_palm"}
 NUMBERS = {"one": 1, "peace": 2, "three": 3, "four": 4}
@@ -80,8 +78,6 @@ class KioskHold:
         return None
 
     def hold_time(self, token):
-        if token.startswith("n"):
-            return KIOSK["NUMBER_MS"]
         return KIOSK["SAME_AGAIN_MS"] if token == self.last_fired else KIOSK["HOLD_MS"]
 
     def step(self, label, conf, now_ms):
