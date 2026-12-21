@@ -4,8 +4,7 @@ A fast food ordering kiosk that customers can use **by touch or by static hand g
 
 > **Capstone Project:** *Gesture-Based Interaction System for Accessible Self-Service Kiosks*  
 > Bachelor of Science (Honours) in Computer Science, School of Computing and Artificial Intelligence, Faculty of Engineering and Technology, Sunway University  
-> **Author:** Tiew Ying Er (23008444)  
-> **Supervisor:** Dr Azizzeanna Hassan
+> **Author:** Tiew Ying Er
 
 ## Contents
 
@@ -365,7 +364,6 @@ The same people can appear in both train and test, because the photos have no pe
 - [Tabler Icons](https://tabler.io/icons) (MIT licence)
 - [Atkinson Hyperlegible Next](https://www.brailleinstitute.org/freefont/) by the Braille Institute, and Noto Sans SC by Google Fonts
 - Gesture images: public hand gesture datasets from Kaggle, plus the author's own webcam photos for thumbs up and thumbs down
-- Dr Azizzeanna Hassan for supervision, and everyone who took part in the survey and user testing
 
 ---
 
