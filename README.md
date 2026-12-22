@@ -71,7 +71,7 @@ Run these from the `Tiewlicious` folder:
 ```powershell
 py -3.12 -m venv hand-recognition\.venv
 .\hand-recognition\.venv\Scripts\python.exe -m pip install --upgrade pip
-.\hand-recognition\.venv\Scripts\python.exe -m pip install -r hand-recognition\requirements-lock.txt
+.\hand-recognition\.venv\Scripts\python.exe -m pip install -r hand-recognition\requirements.txt
 ```
 
 This can take several minutes, because TensorFlow is large. `requirements-lock.txt` holds the exact package versions the model was saved with. `requirements.txt` lists the same packages with looser versions; use it only if the exact ones will not install, as a different scikit-learn version may not load the model correctly.
