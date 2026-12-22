@@ -8,25 +8,118 @@ A fast food ordering kiosk prototype that customers can use **by touch or by sta
 
 ## Contents
 
-1. [About the project](#about-the-project)
-2. [Features](#features)
-3. [How it works](#how-it-works)
-4. [Gestures](#gestures)
-5. [Ordering flow](#ordering-flow)
-6. [Tech stack](#tech-stack)
-7. [Repository structure](#repository-structure)
-8. [Setup](#setup)
-9. [Running the kiosk](#running-the-kiosk)
-10. [Training the gesture model](#training-the-gesture-model)
-11. [Results](#results)
-12. [Key design decisions](#key-design-decisions)
-13. [Configuration](#configuration)
-14. [Privacy](#privacy)
-15. [Known limitations](#known-limitations)
-16. [Future work](#future-work)
-17. [Acknowledgements](#acknowledgements)
+**Try it**
+
+1. [Quick start](#quick-start)
+2. [Your first order by gesture](#your-first-order-by-gesture)
+3. [Troubleshooting](#troubleshooting)
+
+**Read about it**
+
+4. [About the project](#about-the-project)
+5. [Features](#features)
+6. [How it works](#how-it-works)
+7. [Gestures](#gestures)
+8. [Ordering flow](#ordering-flow)
+9. [Tech stack](#tech-stack)
+10. [Repository structure](#repository-structure)
+11. [Running options](#running-options)
+12. [Training the gesture model](#training-the-gesture-model)
+13. [Results](#results)
+14. [Key design decisions](#key-design-decisions)
+15. [Configuration](#configuration)
+16. [Privacy](#privacy)
+17. [Known limitations](#known-limitations)
+18. [Future work](#future-work)
+19. [Acknowledgements](#acknowledgements)
 
 ---
+
+## Quick start
+
+The trained model is included, so you can run the kiosk without training anything or downloading the dataset.
+
+### What you need
+
+| Need | Notes |
+|---|---|
+| Windows 10 or 11 | The launcher and app window are written for Windows |
+| [Python 3.12](https://www.python.org/downloads/), 64-bit | Python 3.14 does not work yet, because TensorFlow has no stable build for it |
+| [Node.js](https://nodejs.org/) 20 or later | Builds the kiosk screens the first time you start the kiosk |
+| A webcam | Only for gestures; touch works without one |
+| Internet | For the installation and the first start |
+
+No GPU is needed.
+
+### 1. Download
+
+With Git:
+
+```powershell
+git clone https://github.com/BloomTiew06/Tiewlicious.git
+cd Tiewlicious
+```
+
+Without Git: press **Code > Download ZIP** on the GitHub page, extract it, and open PowerShell in the folder that contains `start_kiosk.bat`.
+
+Use a short folder path such as `C:\Tiewlicious`. TensorFlow has long file names, and Windows can refuse to install it in a deep folder.
+
+### 2. Install the Python packages (once)
+
+Run these from the `Tiewlicious` folder:
+
+```powershell
+py -3.12 -m venv hand-recognition\.venv
+.\hand-recognition\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\hand-recognition\.venv\Scripts\python.exe -m pip install -r hand-recognition\requirements-lock.txt
+```
+
+This can take several minutes, because TensorFlow is large. `requirements-lock.txt` holds the exact package versions the model was saved with. `requirements.txt` lists the same packages with looser versions; use it only if the exact ones will not install, as a different scikit-learn version may not load the model correctly.
+
+### 3. Start the kiosk
+
+Double-click `start_kiosk.bat`, or run:
+
+```powershell
+.\start_kiosk.bat
+```
+
+The first start takes longer: it installs the kiosk's own packages, builds the screens and downloads the MediaPipe hand model. After that, one window opens with the kiosk in it. Until the recogniser has loaded, the camera view says "Connecting to camera…" and touch already works.
+
+Close the kiosk window, or press Ctrl+C in the terminal, to stop everything and release the camera.
+
+**Only want to see the screens?** Skip step 2 and run `.\start_kiosk.bat --touch-only`. It still needs Python and Node.js, but no camera or Python packages. Without the packages, the kiosk opens in an Edge or Chrome window.
+
+## Your first order by gesture
+
+Sit facing the webcam in a well-lit room and show **one hand** inside the box in the camera view. Hold each sign still until its ring fills (0.8 s).
+
+1. Tap **Order with Gestures**, then tap **Yes** to the camera question. These are the only two touches.
+2. Read the gesture guide, then show a **thumbs up** to continue.
+3. Show **1**, **2** or **3** to choose a language.
+4. Show the number on a food box to open it. An **open palm** turns the page, and a **fist** moves the numbers to the food categories.
+5. Show a **thumbs up** to add the item to the order.
+6. Show a **thumbs up** to review the order, and again on each screen until payment.
+7. Show the number of a payment way. Payment is simulated, so no money or card is involved.
+
+A **thumbs down** goes back one step. If the same sign is needed twice in a row, lower your hand in between or hold it for 1.6 s. The full list is under [Gestures](#gestures).
+
+## Troubleshooting
+
+| What you see | What to do |
+|---|---|
+| `py` is not recognised, or Python 3.12 is not found | Install Python 3.12 from python.org, then open a new PowerShell window |
+| "Node.js was not found" | Install Node.js, then open a new PowerShell window and start again |
+| `No module named ...` | The Python packages are missing or went to another Python. Repeat step 2 from the `Tiewlicious` folder |
+| Installing TensorFlow fails with a long path or "No such file" error | Move the project to a short path such as `C:\Tiewlicious`, delete `hand-recognition\.venv` and repeat step 2 |
+| "DLL load failed" when TensorFlow starts | Install the [Microsoft Visual C++ Redistributable](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist) (x64) and restart the computer |
+| `labels.json`, `feature_extractor.keras` or `random_forest.joblib` not found | The model files are missing. Check `hand-recognition/models/` against the [model files](#model-files), then download the project again |
+| "Could not download hand_landmarker.task" | Check the internet connection, or download it from the link in the message and save it in `hand-recognition/models/` |
+| "Camera could not be opened" | Close other apps using the webcam (Zoom, Teams, a browser), and allow desktop apps to use the camera in Windows Settings > Privacy & security > Camera |
+| The wrong webcam opens | Set `camera_index: 1` under `server` in `hand-recognition/config.yaml` |
+| "Port 8080 is already in use" | Close the other kiosk window, or run `.\start_kiosk.bat --port 8081` |
+| The camera view stays on "Connecting to camera…" | Read the terminal: the recogniser prints its error there. Touch still works |
+| Signs are not recognised | Use more light, keep one hand inside the box, face the palm to the camera for numbers, and keep the thumb tucked in for 1 and 2 |
 
 ## About the project
 
@@ -171,91 +264,52 @@ Tiewlicious/
     ├── step5_evaluate.py
     ├── false_trigger_test.py    Counts false actions from hands that are not making a sign
     ├── gesture_server.py        Runs the trained model on the camera for the kiosk
-    ├── requirements.txt
+    ├── requirements-lock.txt    Exact package versions, for running the included model
+    ├── requirements.txt         The same packages with looser versions
     ├── data/                    Gesture photos and processed crops (not in Git)
-    ├── models/                  Trained models (made by steps 3 and 4, not in Git)
-    └── reports/                 Results of every step (not in Git)
+    ├── models/                  Trained model used by the live kiosk (included)
+    └── reports/                 Results of every step (made when the steps run, not in Git)
 ```
 
-## Setup
-
-### Requirements
-
-- Windows 10 or 11 (the launcher and app window are written for Windows)
-- Python 3.12 (3.10 to 3.13 work; TensorFlow has no stable build for 3.14 yet)
-- Node.js 18 or later, only needed to rebuild the kiosk screens
-- A webcam
-
-### 1. Clone
-
-```powershell
-git clone https://github.com/BloomTiew06/Tiewlicious.git
-cd Tiewlicious
-```
-
-### 2. Python recogniser
-
-```powershell
-cd hand-recognition
-py -3.12 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
-cd ..
-```
-
-If activation says "running scripts is disabled", run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` and activate again.
-
-### 3. Kiosk app
-
-```powershell
-cd gesture-kiosk
-npm.cmd install
-cd ..
-```
-
-### 4. Models
-
-The trained models are not stored in Git. Train them (see [Training the gesture model](#training-the-gesture-model)) or copy a trained set into `hand-recognition/models/`:
-
-| File | Made by | Purpose |
-|---|---|---|
-| `hand_landmarker.task` | downloads on the first run | MediaPipe hand model |
-| `feature_extractor.keras`, `cnn.keras`, `labels.json` | step 3 | The CNN and its class list |
-| `random_forest.joblib` | step 4 | The live classifier |
-| `decision_tree.joblib` | step 4 | Single tree, for comparison and readable rules |
-| `rejection.npz` | step 4 | The "unlike any training hand" check |
-
-## Running the kiosk
-
-Double-click `start_kiosk.bat`, or run `python start_kiosk.py`. One window starts everything:
-
-1. the gesture recogniser on `ws://localhost:8765`, using `hand-recognition/.venv`
-2. the kiosk screens at `http://localhost:8080`, rebuilt first if anything in `gesture-kiosk/src` changed
-3. the kiosk in its own app window, "Tiewlicious Kiosk"
-
-Until the recogniser has loaded (a few seconds) the camera view says "Connecting to camera…" and touch keeps working. Close the window or press Ctrl+C to stop everything and release the camera.
+## Running options
 
 | Command | Use |
 |---|---|
-| `start_kiosk.bat` | Normal window, for development and demos |
-| `start_kiosk.bat --kiosk` | Full screen, for user testing (Alt+F4 to leave) |
-| `start_kiosk.bat --touch-only` | Screens only, no camera or recogniser |
-| `start_kiosk.bat --browser` | An Edge or Chrome window instead of the app window |
-| `start_kiosk.bat --port 8081` | Serve the screens on another port |
-| `start_kiosk.bat --log reports/live_debug.csv` | Also save a per-frame record (lands in `hand-recognition/reports`) |
+| `.\start_kiosk.bat` | Normal window, for development and demos |
+| `.\start_kiosk.bat --kiosk` | Full screen, for user testing (Alt+F4 to leave) |
+| `.\start_kiosk.bat --touch-only` | Screens only, no camera or recogniser |
+| `.\start_kiosk.bat --browser` | An Edge or Chrome window instead of the app window |
+| `.\start_kiosk.bat --port 8081` | Serve the screens on another port |
+| `.\start_kiosk.bat --log reports/live_debug.csv` | Also save a per-frame record in `hand-recognition/reports`. Create that folder first if it does not exist |
 
-Any option the launcher does not know is passed on to `gesture_server.py`.
+Any option the launcher does not know is passed on to `gesture_server.py`. The recogniser runs on `ws://localhost:8765` and the screens on `http://localhost:8080`; the screens are rebuilt whenever something in `gesture-kiosk/src` has changed.
+
+### Model files
+
+These are in `hand-recognition/models/`:
+
+| File | Needed to run? | Made by | Purpose |
+|---|---|---|---|
+| `feature_extractor.keras` | Yes, included | step 3 | The trained CNN |
+| `labels.json` | Yes, included | step 3 | The class list |
+| `random_forest.joblib` | Yes, included | step 4 | The live classifier |
+| `rejection.npz` | Yes, included | step 4 | The "unlike any training hand" check |
+| `hand_landmarker.task` | Yes, downloads on the first start | Google | MediaPipe hand model |
+| `cnn.keras` | No, not included | step 3 | The full CNN with its softmax layer |
+| `decision_tree.joblib` | No, not included | step 4 | Single tree, for comparison |
 
 ### Development mode
 
 For instant reloads while editing the screens, run the two parts in separate terminals:
 
 ```powershell
-# Terminal 1: hand-recognition, with .venv active
-python gesture_server.py
+# Terminal 1
+cd hand-recognition
+.\.venv\Scripts\python.exe gesture_server.py
 
-# Terminal 2: gesture-kiosk
+# Terminal 2
+cd gesture-kiosk
+npm.cmd ci               # first time only
 npm.cmd run dev          # http://localhost:5173
 ```
 
@@ -270,7 +324,16 @@ npm.cmd run dev          # http://localhost:5173
 
 ## Training the gesture model
 
-All scripts read `hand-recognition/config.yaml` and run from the `hand-recognition` folder with `.venv` active.
+You only need this section to retrain or change the model. The photos are not in this repository, because they come from several sources with different licences and include the author's own photos. To retrain, download the source datasets (see [Acknowledgements](#acknowledgements)) or use your own photos. Retraining replaces the included model files, so keep a copy of them.
+
+All scripts read `hand-recognition/config.yaml` and run from the `hand-recognition` folder with `.venv` active:
+
+```powershell
+cd hand-recognition
+.\.venv\Scripts\Activate.ps1
+```
+
+If activation says "running scripts is disabled", run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` and activate again.
 
 ### Dataset
 
@@ -414,9 +477,14 @@ Nine participants from the general public (classmates and friends of the author)
 - [MediaPipe](https://ai.google.dev/edge/mediapipe) by Google, for hand landmark detection
 - [Tabler Icons](https://tabler.io/icons) (MIT licence)
 - [Atkinson Hyperlegible Next](https://www.brailleinstitute.org/freefont/) by the Braille Institute, and Noto Sans SC by Google Fonts
-- Gesture images from four Kaggle datasets: *Hands and Palm Images Dataset* (Shyambhu Mukherjee, 2020), *Hand Gesture Detection System* (Sagar Maru, 2024), *Hand Gesture Recognition Dataset (0-9, a-z)* (Sravana Charan, 2025) and *Hand Sign Gesture Dataset (A-Z and 0-9)* (Debabrata Kuiry, 2026), plus the author's own webcam photos for thumbs up and thumbs down
-- Dr Azizzeanna Hassan for supervision, and everyone who took part in the survey and user testing
-- Gesture images: public hand gesture datasets from Kaggle, plus the author's own webcam photos for thumbs up and thumbs down
+- Gesture images from four Kaggle datasets, plus the author's own webcam photos for thumbs up and thumbs down:
+
+  | Dataset | Author | Licence on Kaggle |
+  |---|---|---|
+  | [Hands and palm images dataset](https://www.kaggle.com/datasets/shyambhu/hands-and-palm-images-dataset), a copy of 11K Hands ([Afifi, 2019](https://doi.org/10.1007/s11042-019-7424-8)) | Shyambhu Mukherjee, 2020 | Open Database |
+  | [Hand Gesture Detection System](https://www.kaggle.com/datasets/marusagar/hand-gesture-detection-system) | Sagar Maru, 2024 | Other (specified in description) |
+  | [Hand Gesture Recognition Dataset (0-9, a-z)](https://www.kaggle.com/datasets/sravanacharan/hand-gesture-recognition-dataset-0-9a-z) | Sravana Charan, 2025 | CC BY-SA 4.0 |
+  | [Hand Sign Gesture Dataset (A-Z and 0-9)](https://www.kaggle.com/datasets/debabratakuiry/hand-sign-gesture-dataset-az-and-09-25k-images) | Debabrata Kuiry, 2026 | MIT |
 
 ---
 
