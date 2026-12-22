@@ -1,0 +1,14 @@
+{
+  "classes": [
+    "thumbs_up",
+    "thumbs_down",
+    "fist",
+    "palm",
+    "one",
+    "two",
+    "three",
+    "four"
+  ],
+  "img_size": 128,
+  "config_hash": "c46bd16dc2"
+}

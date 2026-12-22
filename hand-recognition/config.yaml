@@ -1,31 +1,39 @@
-# Gesture recognition pipeline settings (CP1 Sections 3.2 to 3.5)
-# Every script reads this file. Relative paths start from this folder.
+# Tiewlicious gesture recognition settings, read by every script in this folder.
+# Relative paths start from this folder.
+#
+# After changing                                        run again
+#   seed, exclude_sources, classes, max_per_class,
+#   mediapipe (except low_light), img_size,
+#   crop_margin, background_mask                        steps 1 to 5
+#   split                                               steps 2 to 5
+#   colour_free, hand_width, cnn                        steps 3 to 5
+#   decision_tree, random_forest, rejection
+#   neighbours / percentile                             steps 4 and 5
+#   classifier, live checks, low_light                  step 5, then restart gesture_server.py
+#   evaluation                                          step 5
+#   server                                              restart gesture_server.py
 
 seed: 42
 
+# ---------------------------------------------------------------- dataset
 paths:
-  # Option A (current plan): one folder per class, either
-  #   data/gestures/<class>/*.jpg                      (step 2 splits 70/15/15), or
-  #   data/gestures/train|validation|test/<class>/*.jpg (your split is kept as it is)
-  # Option B: HaGRID with its JSON annotations (hand boxes + user_id). Set annotations_dir and
-  #   images_dir to the HaGRID folders; the split is then made by person in step 2.
-  images_dir: data/gestures                 # your images: hand-recognition\data\gestures\train\<class>\<variant>\...
-  annotations_dir:                          # leave empty for Option A
-  # Version folders to skip without deleting them, e.g. [four/four_v2]. Empty = use everything.
-  exclude_sources: []
+  images_dir: data/gestures      # <class>/<version folder>/*.jpg, e.g. three/three_v5/
+  annotations_dir:               # not used (only for datasets with hand-box labels); step 2 needs the key, leave empty
+  exclude_sources: []            # version folders to skip without deleting them, e.g. [four/four_v2]
   hand_model: models/hand_landmarker.task   # MediaPipe model, downloaded on first run
   processed_dir: data/processed
   models_dir: models
   reports_dir: reports
 
-# Where the images came from. Copied into the step 2 dataset record for Chapter 3.
-# Give each source its name, link and licence (check the dataset page).
+# Where the images came from. Step 2 copies this list into reports/step2/dataset_lineage.md.
 dataset_sources:
-  - "Kaggle: <dataset name>, <link>, licence <...>  (fist_v1, one_v1, ...)"
-  - "Own webcam photos, taken by the author, Nov 2026  (thumbs_up)"
+  - "Kaggle: Hands and palm images dataset, Shyambhu Mukherjee (2020), https://www.kaggle.com/datasets/shyambhu/hands-and-palm-images-dataset, licence: Open Database (ODbL), contents: Database Contents. Original data: 11K Hands, Afifi (2019), https://doi.org/10.1007/s11042-019-7424-8"
+  - "Kaggle: Hand Gesture Detection System, Sagar Maru (2024), https://www.kaggle.com/datasets/marusagar/hand-gesture-detection-system, licence: Other (specified in description)"
+  - "Kaggle: Hand Gesture Recognition Dataset (0-9,a-z), Sravana Charan (2025), https://www.kaggle.com/datasets/sravanacharan/hand-gesture-recognition-dataset-0-9a-z, licence: CC BY-SA 4.0"
+  - "Kaggle: Hand Sign Gesture Dataset (A-Z & 0-9) | 25K+ Images, Debabrata Kuiry (2026), https://www.kaggle.com/datasets/debabratakuiry/hand-sign-gesture-dataset-az-and-09-25k-images, licence: MIT"
+  - "Own laptop webcam photos, taken by the author (Tiew Ying Er): thumbs_up (661 images) and thumbs_down (764 images)"
 
-# Model classes (Section 3.4). Key = class the model learns. List = folder names that feed it.
-# Each folder name may appear in only one list.
+# Class the model learns: [folder names that feed it]. A folder name may appear in one list only.
 classes:
   thumbs_up:   [thumbs_up]
   thumbs_down: [thumbs_down, down]
@@ -33,65 +41,62 @@ classes:
   palm:        [palm]
   one:         [one]
   two:         [two]
-  three:       [three]          # includes three_v5 (thumb and index touching, other three fingers up)
+  three:       [three]           # includes three_v5 (thumb and index touching, other three fingers up)
   four:        [four]
-  # no_gesture: [no_gesture]      # add when you have a no_gesture folder (relaxed hands), strongly advised
 
-# What the kiosk is told for each class (labels useGestures.js understands). Others are sent unchanged.
-kiosk_labels:
+kiosk_labels:                    # names the kiosk (useGestures.js) expects; other classes are sent unchanged
   palm: open_palm
   two: peace
 
 action_classes: [thumbs_up, thumbs_down, fist, palm, one, two, three, four]
-reject_classes: []                 # becomes [no_gesture] once that folder is added
+reject_classes: []               # no trained reject class: the live checks below answer no_gesture instead
 
-max_per_class: 1000              # 1,000-per-class target (Table 9), split equally between a class's version folders
+max_per_class: 1000              # shared equally between a class's version folders
 
+split:
+  test: 0.15                     # training gets the remaining 0.70
+  val: 0.15
+  block_size: 25                 # consecutive files stay in one split, so near-identical frames
+                                 # cannot sit in both train and test
+  min_blocks_per_version: 7      # small version folders use smaller blocks, so each reaches all three splits
+
+# ---------------------------------------------------------------- hand detection and pre-processing
 mediapipe:
   min_detection_confidence: 0.5
   min_presence_confidence: 0.5
   min_tracking_confidence: 0.5
-  detect_context: [2.0, 3.0]     # Option B only: zoom around the labelled hand box
-  whole_image_pads: [0.25, 0.6, 1.0]   # Option A: border added around the photo, wider on each retry
-                                       # (rescues close-ups where the hand fills the frame)
-  dark_retry_gamma: 0.6                # last retry on a brightened copy (rescues underexposed hands); null = off
-  low_light:                           # dark camera frames: denoise, then brighten, before MediaPipe
-    max_brightness: 80                 # mean grey level (0 to 255) below which a frame counts as dark; null = off
-    median_blur: 5                     # removes sensor noise, which stopped MediaPipe more than the darkness did
-    target_brightness: 0.45            # gamma lifts the frame's mean grey to about this share of white
-                                       # (dim test photos, 23 Nov: MediaPipe found 35.4% before, 87.5% after)
-  detect_size: 256
-  min_iou: 0.30
+  whole_image_pads: [0.25, 0.6, 1.0]   # dataset photos: border added around the photo, wider on each retry
+  dark_retry_gamma: 0.6                # dataset photos: last retry on a brightened copy; null = off
+  low_light:                           # live camera: clean and brighten dark frames before MediaPipe
+    max_brightness: 80                 # mean grey level (0 to 255) below which a frame is dark; null = off
+    median_blur: 5                     # removes sensor noise
+    target_brightness: 0.45            # brighten to about this share of white
 
-preprocess:                      # Section 3.4
-  img_size: 128
-  crop_margin: 0.20
-  background_mask: true          # background subtraction
-  colour_free: true              # CNN sees a grey, contrast-normalised hand with black around it, so it learns
-                                 # finger shape, not skin tone, lighting or background (live fix, 12 Nov)
-  hand_width: 0.18               # finger thickness for that tight mask, as a share of the palm length
-                                 # (real fingers are about 0.2, so the mask stays just inside the skin)
+preprocess:
+  img_size: 128                  # crop size in pixels
+  crop_margin: 0.20              # space around the hand
+  background_mask: true          # black out everything except the hand
+  colour_free: true              # grey, contrast-normalised hand, so the CNN learns shape, not skin tone or lighting
+  hand_width: 0.18               # finger thickness of the mask, as a share of palm length
 
-split:                           # used when validation/test folders are missing or empty
-  test: 0.15
-  val: 0.15
-  block_size: 25                 # consecutive files in a variant folder stay in the same split,
-                                 # so near-identical video frames cannot sit in both train and test
-  min_blocks_per_version: 7      # each version folder is split on its own; a version too small for 7 blocks
-                                 # of block_size uses smaller blocks, so every version reaches train, val and test
-
-cnn:                             # Section 3.3.2
+# ---------------------------------------------------------------- models
+cnn:
   epochs: 40
   batch_size: 64
   learning_rate: 0.001
-  embedding_size: 128            # feature vector passed to the Decision Tree
+  embedding_size: 128            # features passed to the tree classifier
   dropout: 0.5
   early_stopping_patience: 6
-  augment: {rotation_deg: 15, brightness: 0.25, scale: 0.10,   # Section 3.4 and Table 9
-            flip: 0.5,           # mirror half the crops: the number signs were photographed with one hand only
-            finger_spread_deg: 20}   # fan the straight fingers -7 to +20 deg per gap: a narrow or wide V is still two
+  augment:
+    rotation_deg: 15
+    brightness: 0.25
+    scale: 0.10
+    flip: 0.5                    # mirror half the crops, so left and right hands both work
+    finger_spread_deg: 20        # vary the gap between straight fingers
 
-decision_tree:                   # Section 3.3.3 and Table 9 (cross-validation, tuning)
+classifier: random_forest        # used live and in step 5: random_forest or decision_tree (step 4 trains both)
+
+decision_tree:                   # 5-fold cross-validation tries every combination in the grid
   cv_folds: 5
   scoring: f1_macro
   grid:
@@ -100,80 +105,63 @@ decision_tree:                   # Section 3.3.3 and Table 9 (cross-validation, 
     min_samples_leaf: [1, 5, 10, 20]
     ccp_alpha: [0.0, 0.0001, 0.0005, 0.001]
 
-random_forest:                   # many Decision Trees on the same CNN features, each on a random sample of
-  cv_folds: 5                    # the training hands; the trees vote. Tuned the same way as the single tree.
+random_forest:
+  cv_folds: 5
   scoring: f1_macro
   grid:
-    n_estimators: [25]           # 25 trees: same validation accuracy as 50 at half the time, which keeps
-                                 # the laptop under the 100 ms per-frame budget (50 trees: 99.0 ms)
+    n_estimators: [25]           # same validation accuracy as 50 trees in half the time
     max_depth: [null, 12]
     min_samples_leaf: [1, 5]
     max_features: [sqrt]
 
-classifier: random_forest        # tree model the live server and step 5 use: random_forest or decision_tree
-                                 # (step 4 always trains both; the single tree keeps the readable rules)
-
-rejection:                       # "none of these": answer no_gesture instead of forcing one of the classes
-  neighbours: 5                  # distance = mean distance to the 5 nearest training hands (CNN features)
-  percentile: 99                 # limit = 99th percentile of that distance for real validation hands
-                                 # (about 1% of real gesture frames rejected; the 5-frame vote absorbs them)
-  thumb_max_tilt_deg: {thumbs_up: 45, thumbs_down: 60}   # thumb within this many degrees of straight up / down.
-                                 # Thumbs down tilted 20 deg: 66% -> 81% read at 60. Thumbs up stays 45: wider let
-                                 # a few thumbs downs whose hidden thumb MediaPipe points upwards through as thumbs up
+# ---------------------------------------------------------------- live checks (common.live_checks)
+# Distances are in palm widths unless stated, so hand size and distance from the camera do not matter.
+rejection:                       # answer no_gesture instead of forcing one of the classes
+  neighbours: 5                  # compare with the 5 nearest training hands
+  percentile: 99                 # further away than 99% of validation hands = unlike training
   thumb_classes: {thumbs_up: up, thumbs_down: down}
-  confirm_by_shape: true         # 'unlike training' is overruled when the landmarks alone show the sign
-                                 # (common.shape_confirms): a palm spread wide, a thumbs down tilted further.
-                                 # Real test photos, palm spread 20 deg more per gap: 27% -> 100% read;
-                                 # thumbs down tilted 35 deg: 50% -> 72%. Numbers and fist unchanged.
-  confirmed_confidence: 1.0      # confidence sent for a sign the hand's shape confirms; the kiosk drops answers
-                                 # under 0.8, so a held palm or fist flickered out as the model's probability wandered
-  confirm_thumb_signs: [thumbs_down]   # thumb signs the shape may confirm (not thumbs up: a wrong confirm is worse)
-  thumb_confirm_lead: 0.3        # for that, the thumb tip must stick out this many palm lengths beyond the
-                                 # folded fingers (training thumbs 0.47 and more, fists under 0.1)
+  thumb_max_tilt_deg: {thumbs_up: 45, thumbs_down: 60}   # allowed tilt from straight up / down
+  confirm_by_shape: true         # accept an 'unlike training' hand when its landmarks clearly show the sign
+  confirmed_confidence: 1.0      # confidence sent for a sign confirmed that way
+  confirm_thumb_signs: [thumbs_down]   # thumbs_up left out: some thumbs downs have landmarks pointing up
+  thumb_confirm_lead: 0.3        # thumb must stick out this many palm lengths beyond the folded fingers
 
-palm_or_four:                    # palm (5) = thumb open; four = thumb folded into the hand. The thumb decides.
-  thumb_reach: 1.2               # thumb tip to little-finger knuckle, in palm widths: at or above = palm
-                                 # (training: 99.1% agree; palms with the thumb against the index finger still palm)
+palm_or_four:
+  thumb_reach: 1.2               # thumb tip to little-finger knuckle: at or above = palm, below = four
 
-finger_check:                    # the model's answer only counts when the fingers agree with it: L (thumb out,
-                                 # index up) is not one, and a relaxed half-bent hand is no number. Uses only
-                                 # landmark distances, so hand size, colour, angle and left or right do not matter.
-  open_at: 1.1                   # wrist to fingertip / wrist to the finger's middle joint: at or above = open
-  folded_at: 1.0                 # at or below = folded; in between = unclear, which matches no pattern
-  thumb_out_at: 1.4              # thumb tip to little-finger knuckle, in palm widths: at or above = thumb out
-  thumb_touch_at: 0.75           # thumb tip to index tip, in palm widths: at or below = touching (three_v5).
-                                 # With middle, ring and little straight: OK signs 0.04-0.77, palms and fours 0.82 up
-  patterns:                      # index middle ring little (1 open, 0 folded, . either), then the thumb:
-    one:   ["1000 in"]           # in, out, touch or any. Classes not listed are not checked (the thumb
-    two:   ["1100 in"]           # signs have their own direction check).
+finger_check:                    # the fingers must agree with the model's answer
+  open_at: 1.1                   # wrist-to-tip / wrist-to-middle-joint ratio: at or above = open
+  folded_at: 1.0                 # at or below = folded; in between = unclear, matches nothing
+  thumb_out_at: 1.4              # thumb tip to little-finger knuckle: at or above = thumb out
+  thumb_touch_at: 0.75           # thumb tip to index tip: at or below = touching
+  patterns:                      # index middle ring little (1 open, 0 folded, . either), then thumb (in, out, touch, any)
+    one:   ["1000 in"]
+    two:   ["1100 in"]
     three: ["1110 any", "1100 out", "0111 any", ".111 touch"]   # three_v1, v2, v3 and v4, v5
-    four:  ["1111 any"]          # palm_or_four then uses the thumb to tell four from palm
+    four:  ["1111 any"]          # palm_or_four then separates four from palm
     palm:  ["1111 any"]
     fist:  ["0000 any"]
-  ok_sign: true                  # thumb on the index tip + middle, ring, little straight = three, whatever the
-                                 # model read (left hand: 40% -> see README; tilted OK signs were read as thumbs)
-  open_hand_from: [one, two, three, four, palm, fist]   # all four fingers open (thumb not on the index tip) is palm
-                                 # or four, whatever number the model read: training palms have the fingers
-                                 # together, so a wide-open hand was misread. Changes 19 of 8,000 training hands.
-  number_from:                   # the number's own pattern above (thumb in) decides, whatever the model read
-    one: [two, three, four, palm, fist]    # from the back of the hand the model read a 1 or 2 as another
-    two: [one, three, four, palm, fist]    # sign. Training hands: one 979/1,000 (3 of 7,000 others, all
-                                           # thumbs down); two 994/1,000 (1 of 7,000 others).
+  ok_sign: true                  # thumb on index tip, other three fingers straight = three
+  open_hand_from: [one, two, three, four, palm, fist]   # four straight fingers = palm or four, whatever of these was read
+  number_from:                   # a clear 1 or 2 shape wins over these answers
+    one: [two, three, four, palm, fist]
+    two: [one, three, four, palm, fist]
 
+# ---------------------------------------------------------------- evaluation (step 5) and live server
 evaluation:
-  confidence_threshold: 0.8      # same value as MIN_CONFIDENCE in the kiosk
-  latency_samples: 200           # Table 9: profile inference speed during evaluation
-  lighting_per_class: 40         # Table 9: test landmark extraction under several lighting conditions
+  confidence_threshold: 0.8      # keep equal to MIN_CONFIDENCE in gesture-kiosk/src/kiosk.js
+  latency_samples: 200
+  lighting_per_class: 40         # test photos per class, re-tested under each simulated light
   lighting:
     normal: {gain: 1.0,  bias: 0,  gamma: 1.0, noise: 0}
     dim:    {gain: 0.55, bias: 0,  gamma: 1.6, noise: 6}
     bright: {gain: 1.35, bias: 35, gamma: 0.8, noise: 0}
 
-server:                          # Section 3.2 and Table 6: Python pipeline -> React kiosk
-  camera_index: 0
+server:
+  camera_index: 0                # try 1 if the wrong webcam opens
   host: localhost
-  port: 8765
-  send_fps: 15                   # frame messages per second
-  preview_fps: 10                # camera picture for the kiosk's bottom dock
+  port: 8765                     # keep equal to WS_URL in gesture-kiosk/src/kiosk.js
+  send_fps: 15                   # gesture messages per second
+  preview_fps: 10                # camera pictures per second for the kiosk
   preview_width: 320
-  smoothing_frames: 5
+  smoothing_frames: 5            # majority vote over the last 5 frames
