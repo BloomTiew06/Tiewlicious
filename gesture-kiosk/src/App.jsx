@@ -51,14 +51,15 @@ import FoodArt from './FoodArt.jsx';
 import { LANGS, categoryName, itemDesc, itemName, makeT } from './i18n.js';
 import './App.css';
 
-const W = 1080; // kiosk screen size, same as the Figma frames
+// All the kiosk's screens and the pieces they share.
+// Order: icons, gesture hints, language, App, shared pieces, screens.
+
+const W = 1080; // kiosk screen size in px
 const H = 1920;
 
-// A raised fist seen from the front, like the ✊ emoji: four folded fingers on top, the thumb
-// across them, the wrist and cuff below. Drawn in the same line style as the Tabler icons, which
-// have no fist (their "hand grab" is an open, grabbing hand).
-// The drawing is narrower than the thumbs, so the view is zoomed in 1.15x around its centre
-// (12.5, 13.25) to make it look the same size, with the line thinned by the same amount.
+/* ---------- icons ---------- */
+
+// Fist icon, drawn here because Tabler has none. Zoomed in a little to match the other icons.
 const FIST_ZOOM = 1.15;
 function IconFist({ size = 24, stroke = 2 }) {
   const side = 24 / FIST_ZOOM;
@@ -86,8 +87,7 @@ function IconFist({ size = 24, stroke = 2 }) {
   );
 }
 
-// The open palm sign. Tabler's raised hand is taller than the thumbs, so it is drawn at 90% inside a
-// box of the full size (the line kept as thick as the others).
+// Open palm icon, drawn a little smaller to match the other icons
 const PALM_SCALE = 0.9;
 function IconPalm({ size = 24, stroke = 2 }) {
   return (
@@ -97,8 +97,9 @@ function IconPalm({ size = 24, stroke = 2 }) {
   );
 }
 
-// Gestures in the order the guide and the bottom bar list them.
-// Their action text lives in i18n.js as guide_<key>. Numbers have no hand picture: they show 1–4.
+/* ---------- gesture hints ---------- */
+
+// The five gestures, in the order they are shown. Numbers show "1–4" instead of an icon.
 const GUIDE = [
   { key: 'number', Icon: null },
   { key: 'thumbs_up', Icon: IconThumbUp },
@@ -108,12 +109,11 @@ const GUIDE = [
 ];
 const ICON = Object.fromEntries(GUIDE.map((g) => [g.key, g.Icon]));
 
-// Bottom bar: all five gestures in the GUIDE order, with what each one does on the current screen.
-// [text key, text key while a box is highlighted]. No text: the gesture does nothing there (faded).
-// Numbers press their box straight away, so only the cancel box and payment ever have a highlight.
+// What each gesture does on each screen, as text keys from i18n.js.
+// A gesture that is not listed does nothing there and is shown faded.
 const HINTS = {
   guide: { thumbs_up: ['startOrdering'], thumbs_down: ['close'] },
-  'guide:setup': { thumbs_up: ['next'], thumbs_down: ['back'] }, // the first guide, before the language
+  'guide:setup': { thumbs_up: ['next'], thumbs_down: ['back'] }, // before a language is chosen
   menu: {
     number: ['pickFood'],
     thumbs_up: ['reviewOrder'],
@@ -121,6 +121,7 @@ const HINTS = {
     fist: ['categories'],
     open_palm: ['nextPage'],
   },
+  // after a fist: numbers pick a category
   'menu:cat': {
     number: ['pickCategory'],
     thumbs_up: ['reviewOrder'],
@@ -137,19 +138,22 @@ const HINTS = {
   },
   confirm: { thumbs_up: ['goToPayment'], thumbs_down: ['changeOrder'] },
   language: { number: ['pickLanguage'], thumbs_down: ['back'] },
-  // the "Cancel this order?" box: the box is the check, so 1 cancels and 2 keeps ordering straight away
+  // the "Cancel this order?" box
   cancel: { number: ['pick1or2'], thumbs_down: ['keepOrdering'] },
   payment: { number: ['pick1or2'], thumbs_down: ['back'] },
 };
 
-// { lang, t }: the chosen language and its text lookup, shared with every component.
+/* ---------- language ---------- */
+
+// The chosen language, shared with every component. t('key') gives the text in that language.
 const LangCtx = createContext({ lang: 'en', t: makeT('en') });
 const useLang = () => useContext(LangCtx);
 
-// The text lookups for all three languages, for the screens shown before a language is chosen.
+// All three languages, for the screens shown before one is chosen
 const ALL_T = LANGS.map((l) => makeT(l.id));
-// One line in all three: English as the main line, Bahasa Melayu and Chinese smaller below it
-// (side by side, or one under the other with `lines` for longer text).
+
+// One text in all three languages: English large, the others smaller below.
+// lines: put each language on its own line.
 function Tri({ k, main: Main = 'strong', className = '', lines = false }) {
   const [en, ...rest] = ALL_T.map((t) => t(k));
   return (
@@ -168,15 +172,17 @@ function Tri({ k, main: Main = 'strong', className = '', lines = false }) {
   );
 }
 
-// { zone }: which numbered boxes the number signs point at ("main", or "cat" after a fist).
-// null while gestures are off, so no numbers show.
+// The zone the number signs point at. null while gestures are off, so no numbers show.
 const FocusCtx = createContext(null);
+
+/* ---------- app ---------- */
 
 export default function App() {
   const [state, rawDispatch] = useReducer(reducer, initialState);
-  // one entry point for touch and gesture (shared action-mapping layer)
+  // touch and gestures both send their actions through here
   const dispatch = useCallback((a) => rawDispatch({ source: inputSource(), ...a }), []);
   const kioskRef = useRef(null);
+  // changes whenever the screen changes, which resets the numbers to the main boxes
   const screenKey = [
     state.screen,
     state.cat,
@@ -192,6 +198,7 @@ export default function App() {
     screenKey,
     zoneLock: state.cancelAsk ? 'dialog' : null,
   });
+  // which row of HINTS the bottom bar shows
   const barScreen = state.cancelAsk
     ? 'cancel'
     : g.zone === 'cat'
@@ -232,9 +239,8 @@ export default function App() {
   );
 }
 
-// The 1080 x 1920 kiosk screen scaled to the largest size that fits the window with a margin
-// all round, so it shows as a device screen (dark bezel) in the middle of the window.
-const MARGIN = 40; // px on each side: bezel (App.css .frame) plus space around it
+// Scale the 1080 x 1920 kiosk to fit the window
+const MARGIN = 40; // px of space on each side
 function useFitScale() {
   const fit = () =>
     Math.min((window.innerWidth - 2 * MARGIN) / W, (window.innerHeight - 2 * MARGIN) / H);
@@ -249,9 +255,10 @@ function useFitScale() {
 
 /* ---------- shared pieces ---------- */
 
-// num: the number shown in the top-left corner; that number sign presses this box.
-// zone: numbers only work in the active zone ("main", or "cat" after a fist).
-// repeat: holding the number keeps pressing it (+ and −).
+// Button used everywhere.
+// num: the number sign that presses it, shown in its corner while gestures are on
+// zone: the group of numbers it belongs to ("main", "cat" or "dialog")
+// repeat: holding the number keeps pressing it (+ and −)
 function Btn({
   kind = 'secondary',
   className = '',
@@ -278,13 +285,14 @@ function Btn({
   );
 }
 
-// Label for things reached by a gesture instead of by number
+// Small label showing a gesture and what it does
 const GestureTag = ({ Icon, children }) => (
   <span className="gesture-tag">
     <Icon size={30} /> {children}
   </span>
 );
 
+// Shows on a button which gesture also presses it
 function HoldTag({ show, gesture = 'thumbs_up' }) {
   const { t } = useLang();
   if (!show) return null;
@@ -296,7 +304,7 @@ function HoldTag({ show, gesture = 'thumbs_up' }) {
   );
 }
 
-// Top bar during an order: change language, gesture help (or turn gestures on), cancel order.
+// Top bar. During an order: language, gesture guide (or turn gestures on) and cancel order.
 function TopBar({ state, dispatch }) {
   const { t, lang } = useLang();
   const ordering =
@@ -337,7 +345,7 @@ function TopBar({ state, dispatch }) {
   );
 }
 
-// "Cancel this order?" Asked first so a stray tap or thumbs down never loses an order.
+// "Cancel this order?" box, so an order is never lost by accident
 function CancelBox({ state, dispatch }) {
   const { t } = useLang();
   const n = cartCount(state.cart);
@@ -375,7 +383,7 @@ function CancelBox({ state, dispatch }) {
   );
 }
 
-// Bottom dock while gestures are on: camera view, then the gesture reference.
+// Bottom bar while gestures are on: camera view and what each gesture does
 function GestureBar({ screen, g }) {
   const { t } = useLang();
   const hints = HINTS[screen] ?? {};
@@ -404,9 +412,7 @@ function GestureBar({ screen, g }) {
   );
 }
 
-// Mirror view of the gesture camera so people can see whether their hand is in frame.
-// The picture comes from the Python recogniser, so it shows exactly what the
-// model sees. Nothing is recorded or stored.
+// Mirrored camera view, so people can see if their hand is in the picture. Nothing is recorded.
 function CameraPreview({ g }) {
   const { t } = useLang();
   const waiting = !g.connected || !g.preview;
@@ -461,8 +467,7 @@ function CameraPreview({ g }) {
   );
 }
 
-// Hold progress drawn around a gesture circle. It fills the circle it sits in (100%), so it stays
-// centred on the circle whatever size the CSS gives it; size only sets the drawing's scale.
+// Progress ring that fills while a sign is held
 function Ring({ progress, size, stroke = 7 }) {
   const rad = (size - stroke) / 2;
   const c = 2 * Math.PI * rad;
@@ -483,6 +488,7 @@ function Ring({ progress, size, stroke = 7 }) {
   );
 }
 
+// Pop-up message that disappears after 2.6 s
 function Toast({ toast, dispatch }) {
   const { t, lang } = useLang();
   useEffect(() => {
@@ -503,6 +509,7 @@ function Toast({ toast, dispatch }) {
   );
 }
 
+// Warning before the camera turns off
 function TimeoutBanner({ seconds }) {
   const { t } = useLang();
   return (
@@ -516,7 +523,7 @@ function TimeoutBanner({ seconds }) {
   );
 }
 
-// Previous / next page buttons, with the open palm reminder between them
+// Previous and next page buttons
 function Pager({ page, pages, dispatch }) {
   const { t } = useLang();
   return (
@@ -542,6 +549,7 @@ function Pager({ page, pages, dispatch }) {
   );
 }
 
+// Back button, also pressed by thumbs down
 function BackBtn({ state, dispatch, children }) {
   const { t } = useLang();
   return (
@@ -554,8 +562,7 @@ function BackBtn({ state, dispatch, children }) {
 
 /* ---------- screens ---------- */
 
-// Shown before a language is chosen, so every line appears in all three.
-// Touch goes to the language; gestures ask about the camera first.
+// First screen: order by touch or with gestures. Shown in all three languages.
 function Welcome({ dispatch }) {
   const [en, ms, zh] = ALL_T;
   return (
@@ -597,8 +604,7 @@ function Welcome({ dispatch }) {
   );
 }
 
-// Malaysia's three main languages. The choice translates every screen after this one.
-// With gestures on, showing 1, 2 or 3 picks a language straight away.
+// Choose English, Bahasa Melayu or Chinese
 function Language({ state, dispatch }) {
   const { t } = useLang();
   return (
@@ -628,12 +634,12 @@ function Language({ state, dispatch }) {
   );
 }
 
-// Asked before the camera turns on (proposal 3.2 and 3.6): at the start in all three languages
-// (short, as no language is chosen yet), or in the chosen language from "Use gestures" mid-order.
+// Ask before turning the camera on
 function Consent({ state, dispatch }) {
   const { t } = useLang();
   const yes = () => dispatch({ type: 'consent', payload: { accept: true } });
   const no = () => dispatch({ type: 'consent', payload: { accept: false } });
+  // at the start: all three languages, because none is chosen yet
   if (state.setup) {
     return (
       <section className="screen center consent-tri">
@@ -689,11 +695,10 @@ function Consent({ state, dispatch }) {
   );
 }
 
-// Shown on every activation and from the Gesture Reference button. The first time (before a
-// language is chosen) it is in all three languages and leads on to the language choice.
+// How to use the gestures. In all three languages the first time.
 function Guide({ state, dispatch }) {
   const { t } = useLang();
-  const tri = state.setup;
+  const tri = state.setup; // show all three languages
   return (
     <section className={`screen guide-screen ${tri ? 'guide-tri' : ''}`}>
       {tri ? <Tri k="guideTitle" main="h1" /> : <h1>{t('guideTitle')}</h1>}
@@ -742,6 +747,7 @@ function Guide({ state, dispatch }) {
   );
 }
 
+// Food menu: categories on the left, four food boxes per page
 function Menu({ state, dispatch }) {
   const { t, lang } = useLang();
   const sel = useContext(FocusCtx);
@@ -812,6 +818,7 @@ function Menu({ state, dispatch }) {
   );
 }
 
+// One food item: set meal option and quantity
 function Item({ state, dispatch }) {
   const { t, lang } = useLang();
   const d = state.draft;
@@ -889,6 +896,7 @@ function Item({ state, dispatch }) {
   );
 }
 
+// The order so far. Press a line to change it.
 function Review({ state, dispatch }) {
   const { t, lang } = useLang();
   const n = cartCount(state.cart);
@@ -946,7 +954,7 @@ function Review({ state, dispatch }) {
   );
 }
 
-// Second step before paying. Survey respondents trusted gestures least for confirming a purchase.
+// Extra check before payment, so an order is not placed by accident
 function Confirm({ state, dispatch }) {
   const { t } = useLang();
   return (
@@ -969,7 +977,7 @@ function Confirm({ state, dispatch }) {
   );
 }
 
-// Payment is simulated in the prototype
+// Payment (simulated in this prototype)
 const PAY_METHODS = [
   { method: 'card', Icon: IconCreditCard, title: 'cardEwallet', note: 'payHere' },
   { method: 'counter', Icon: IconCash, title: 'payCounter', note: 'cashCard' },
@@ -1018,7 +1026,7 @@ function Payment({ state, dispatch }) {
   );
 }
 
-// Order number is visual only, so no one needs to hear it called
+// Order number. Shown on screen, so no one needs to hear it called.
 function Done({ state, dispatch }) {
   const { t } = useLang();
   const [left, setLeft] = useState(CONFIG.DONE_RESET_MS / 1000);
@@ -1043,6 +1051,7 @@ function Done({ state, dispatch }) {
   );
 }
 
+// Screen name in the state -> component
 const SCREENS = {
   welcome: Welcome,
   language: Language,

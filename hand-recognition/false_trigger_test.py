@@ -1,33 +1,22 @@
-"""False trigger test (Section 3.5.3; Table 3.9 target: 5% or less with no gesture shown).
+"""False trigger test: how often does the kiosk act when no gesture is shown?
 
-The dataset has no "no gesture" class, so step 5 cannot measure false triggers and
-reports them as n/a. This script measures them in two ways. Run either or both.
+The dataset has no "no gesture" photos, so step 5 cannot measure this.
 
-1. Still photos of hands that are NOT kiosk commands
+1. Photos of hands that are not kiosk gestures (resting, holding a phone, waving)
        python false_trigger_test.py --images data/negatives
-   Put any photos of hands that are not one of the eight gestures in data/negatives
-   (subfolders are fine): relaxed hands, hands holding a phone or a card, waving,
-   pointing at the screen, other sign-language letters that are not used by the kiosk.
-   A photo counts as a false trigger when the live pipeline would pass it to the kiosk:
-   MediaPipe finds a hand, the live checks do not answer no_gesture, and the confidence
-   is at least the kiosk's MIN_CONFIDENCE (0.8). A single photo has no vote and no hold
-   time, so this is the strict, worst-case figure.
+   A photo counts as a false trigger if the kiosk would accept it as a gesture.
+   This is the strict result, because a photo has no hold time.
 
-2. Live camera, with the kiosk's hold rules
-       python false_trigger_test.py --live --seconds 120
-   Runs the same pipeline as gesture_server.py (live checks and five-frame vote) on the
-   webcam. During the test, move your hands naturally in front of the camera WITHOUT
-   making any of the eight gestures: rest them, scratch your face, wave, reach for a card,
-   hold a phone. The kiosk's hold rules (kiosk.js and useGestures.js) are replayed on every
-   frame, and every action the kiosk would have fired is counted and listed.
-   Add --preview to watch the camera and the running count.
+2. Live camera
+       python false_trigger_test.py --live --seconds 120 --preview
+   Move your hands naturally WITHOUT making a kiosk gesture. The kiosk's hold
+   rules are applied, and every action it would have fired is counted.
 
-Frames are processed in memory and never saved (Section 3.6). Only the labels, confidences
-and timings are written to the report.
+Camera frames are never saved, only labels, confidences and times.
 
-Outputs
-  reports/false_trigger/images.csv, images_summary.json      (option 1)
-  reports/false_trigger/live_actions.csv, live_summary.json  (option 2)
+Outputs in reports/false_trigger/
+  images.csv, images_summary.json           (photos)
+  live_actions.csv, live_summary.json       (live camera)
 """
 from __future__ import annotations
 
@@ -45,12 +34,13 @@ from common import (GesturePredictor, HandDetector, detect_annotated_hand, kiosk
 
 IMAGE_TYPES = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
 
+# Kiosk settings. Keep equal to CONFIG in gesture-kiosk/src/kiosk.js.
 KIOSK = {
     "MIN_CONFIDENCE": 0.8,
-    "HOLD_MS": 800,          # every sign is held 0.8 s (kiosk.js HOLD_MS)
-    "FRAME_GAP_MS": 250,     # a hold ends if no matching frame arrives within this gap
-    "SAME_AGAIN_MS": 1600,   # the same sign as the last action needs a longer hold
-    "REPEAT_MS": 1600,       # thumbs up, thumbs down and open palm fire again while held
+    "HOLD_MS": 800,          # every sign is held 0.8 s
+    "FRAME_GAP_MS": 250,     # a longer gap than this ends the hold
+    "SAME_AGAIN_MS": 1600,   # the same sign twice in a row needs a longer hold
+    "REPEAT_MS": 1600,       # a gesture in REPEATS fires again while held
 }
 GESTURES = {"thumbs_up", "thumbs_down", "fist", "open_palm"}
 NUMBERS = {"one": 1, "peace": 2, "three": 3, "four": 4}
@@ -58,7 +48,7 @@ REPEATS = {"thumbs_up", "thumbs_down", "open_palm"}
 
 
 class KioskHold:
-    """The hold logic of useGestures.js (onFrame), replayed on the server's frame messages."""
+    """The hold rules of the kiosk (useGestures.js), copied to Python."""
 
     def __init__(self):
         self.token = None
@@ -68,7 +58,7 @@ class KioskHold:
 
     @staticmethod
     def read(label, conf):
-        """readFrame(): one frame -> a token, or None for a weak prediction or a reject label."""
+        """The gesture in one frame, or None if it is weak or not a kiosk gesture."""
         if label is None or conf < KIOSK["MIN_CONFIDENCE"]:
             return None
         if label in GESTURES:
@@ -78,13 +68,15 @@ class KioskHold:
         return None
 
     def hold_time(self, token):
+        """How long this gesture must be held, in ms."""
         return KIOSK["SAME_AGAIN_MS"] if token == self.last_fired else KIOSK["HOLD_MS"]
 
     def step(self, label, conf, now_ms):
-        """Returns the token that fires on this frame, or None."""
+        """Add one frame. Returns the gesture if it fires now, or None."""
         token = self.read(label, conf)
         if token is None:
             return None
+        # A new sign, or a gap, starts a new hold
         if token != self.token or now_ms - self.last > KIOSK["FRAME_GAP_MS"]:
             self.token, self.start, self.last, self.fired = token, now_ms, now_ms, False
         else:
@@ -99,6 +91,7 @@ class KioskHold:
 
 
 def image_test(cfg, folder: Path, out: Path):
+    """Test 1: count the photos the kiosk would accept as a gesture."""
     files = sorted(p for p in folder.rglob("*") if p.suffix.lower() in IMAGE_TYPES)
     if not files:
         raise SystemExit(f"No photos found in {folder}. Add photos of hands that are not kiosk gestures.")
@@ -144,7 +137,8 @@ def image_test(cfg, folder: Path, out: Path):
 
 
 def live_test(cfg, seconds: float, preview: bool, out: Path):
-    from gesture_server import Pipeline   # the exact live pipeline: checks + five-frame vote
+    """Test 2: count the actions the kiosk would fire during a live camera test."""
+    from gesture_server import Pipeline   # the same pipeline the kiosk uses
 
     pipe = Pipeline(cfg)
     cap = cv2.VideoCapture(cfg["server"]["camera_index"])

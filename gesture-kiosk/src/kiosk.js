@@ -1,24 +1,25 @@
+// The kiosk's settings, menu and session.
+// Every touch and gesture sends an action to reducer(), which returns the next state.
+
+/* ---------- settings ---------- */
+
 export const CONFIG = {
-  INACTIVITY_MS: 60000, // no gesture for this long turns the camera off
-  WARNING_MS: 10000, // warning banner shows for the last 10 s
-  HOLD_MS: 800, // every sign must be held 0.8 s (a number presses its box straight away)
-  FRAME_GAP_MS: 250, // a hold ends if no frame arrives within this gap
-  // The same sign twice in a row (thumbs up, then thumbs up again; category 2, then food 2) needs a
-  // 1.6 s hold, not 0.8 s, so a hand that is still up after the first action does not trigger a second one.
-  SAME_AGAIN_MS: 1600,
-  // Keep holding to press again (thumbs up, thumbs down, open palm): the ring refills and the same
-  // gesture fires again after REPEAT_MS. 0 = one action per hold (lower the hand to go again).
-  REPEAT_MS: 1600,
-  // Holding the number of + or −: the first one comes at HOLD_MS (0.8 s), then one more every 1.6 s,
-  // double the first, so the count does not run ahead of someone watching it.
-  STEP_REPEAT_MS: 1600,
-  MIN_CONFIDENCE: 0.8, // weaker predictions are ignored, not guessed
-  WS_URL: 'ws://localhost:8765', // Python recogniser (MediaPipe, CNN, Decision Tree)
-  DONE_RESET_MS: 20000,
-  PER_PAGE: 4, // food boxes per page (2 x 2), numbered 1 to 4 so one hand can pick any of them
+  INACTIVITY_MS: 60000, // camera turns off after 60 s without a gesture
+  WARNING_MS: 10000, // warning shows for the last 10 s
+  HOLD_MS: 800, // how long to hold a sign
+  FRAME_GAP_MS: 250, // a longer gap than this ends the hold
+  SAME_AGAIN_MS: 1600, // the same sign twice in a row needs a longer hold, to avoid accidents
+  REPEAT_MS: 1600, // keep holding thumbs up, thumbs down or open palm to repeat (0 = off)
+  STEP_REPEAT_MS: 1600, // keep holding the number of + or − to repeat
+  MIN_CONFIDENCE: 0.8, // less certain gestures are ignored
+  WS_URL: 'ws://localhost:8765', // gesture_server.py
+  DONE_RESET_MS: 20000, // order number screen returns to the start after 20 s
+  PER_PAGE: 4, // food boxes per page, so one hand can show any number
   LINES_PER_PAGE: 4, // order lines per page on the review screen
-  SET_EXTRA: 6,
+  SET_EXTRA: 6, // price added for a set meal (RM)
 };
+
+/* ---------- menu ---------- */
 
 export const CATEGORIES = [
   { id: 'burgers', name: 'Burgers', icon: 'b1' },
@@ -28,7 +29,7 @@ export const CATEGORIES = [
   { id: 'desserts', name: 'Desserts', icon: 'e1' },
 ];
 
-// [id, name, price, description]. The first letter of the id is the category (CATEGORIES icon).
+// [id, name, price, description]. The first letter of the id matches the category icon.
 export const ITEMS = [
   ['b1', 'Classic Beef Burger', 12.9, 'Beef patty, cheddar, lettuce, tomato and house sauce.'],
   ['b2', 'Double Ayam Burger', 14.9, 'Two crispy chicken fillets, mayo and pickles.'],
@@ -63,9 +64,12 @@ export const ITEMS = [
   desc,
 }));
 
+/* ---------- prices, totals and pages ---------- */
+
 export const itemById = (id) => ITEMS.find((i) => i.id === id);
+// Burgers and chicken can be made a set meal
 export const isMain = (item) => item.cat === 'burgers' || item.cat === 'chicken';
-export const money = (n) => `RM\u00A0${n.toFixed(2)}`; // non-breaking space keeps "RM" with the amount
+export const money = (n) => `RM\u00A0${n.toFixed(2)}`; // \u00A0 keeps RM and the price on one line
 export const lineTotal = (l) => (itemById(l.itemId).price + (l.set ? CONFIG.SET_EXTRA : 0)) * l.qty;
 export const cartCount = (cart) => cart.reduce((n, l) => n + l.qty, 0);
 export const cartTotal = (cart) => cart.reduce((n, l) => n + lineTotal(l), 0);
@@ -73,37 +77,39 @@ export const pageCount = (cat) =>
   Math.ceil(ITEMS.filter((i) => i.cat === cat).length / CONFIG.PER_PAGE);
 export const linePages = (cart) => Math.max(1, Math.ceil(cart.length / CONFIG.LINES_PER_PAGE));
 
+/* ---------- session ---------- */
+
 export const initialState = {
   // welcome, language, consent, guide, menu, item, review, confirm, payment, done
   screen: 'welcome',
   lang: 'en', // en, ms or zh
-  // true from the welcome screen until a language is chosen. Consent and the guide show all three
-  // languages then, because the customer has not picked one yet.
-  setup: false,
+  setup: false, // true until a language is chosen; screens then show all three languages
   gestureOn: false, // camera and recogniser running
-  consented: false, // said yes to the camera in this order, so it is not asked again
-  consentReturn: null, // screen to go back to from consent asked mid-order ("Use gestures" button)
-  guideReturn: 'menu',
+  consented: false, // already agreed to the camera in this order
+  consentReturn: null, // screen to return to after the camera question
+  guideReturn: 'menu', // screen to return to after the gesture guide
   cat: 'burgers',
   page: 0,
   linePage: 0,
-  draft: null, // item being added or changed: { itemId, qty, set, editId? }
+  draft: null, // item on the item screen: { itemId, qty, set, editId? }
   cart: [], // lines: { id, itemId, qty, set }
   nextId: 1,
   payMethod: null,
   orderNo: null,
   toast: null,
   cancelAsk: false, // "Cancel this order?" box is open
-  langReturn: null, // screen to go back to after changing language mid-order
+  langReturn: null, // screen to return to after changing language mid-order
 };
 
-// Pop-up message. key is a text key from i18n.js; vars fill its {placeholders}.
+// Show a pop-up message. key is its text in i18n.js; vars fill the {placeholders}.
 const toast = (s, key, source, vars = {}) => ({
   ...s,
   toast: { id: Math.random(), key, vars, source },
 });
+// Keep a quantity between 1 and 9
 const clamp = (n) => Math.max(1, Math.min(9, n));
 
+// Add the item to the order, or update the line being edited
 function addDraft(s, source) {
   const d = s.draft;
   if (d.editId) {
@@ -120,7 +126,7 @@ function addDraft(s, source) {
   });
 }
 
-// Thumbs up and the main button on each screen both mean "yes, carry on".
+// Thumbs up, or the main button of the screen
 function confirm(s, source) {
   switch (s.screen) {
     case 'guide':
@@ -142,8 +148,7 @@ function confirm(s, source) {
   }
 }
 
-// Thumbs down and the Back button on each screen.
-//   start (gestures): welcome <- consent <- guide <- language   start (touch): welcome <- language
+// Thumbs down, or the Back button of the screen
 const BACK = {
   item: 'menu',
   review: 'menu',
@@ -153,14 +158,14 @@ const BACK = {
 function back(s) {
   if (s.screen === 'language') {
     if (s.langReturn) return { ...s, screen: s.langReturn, langReturn: null };
-    // gestures: back to the guide (camera stays on); touch, or the camera timed out: back to the start
+    // with gestures: back to the guide; with touch: back to the start
     return s.gestureOn ? { ...s, screen: 'guide', guideReturn: 'language' } : initialState;
   }
   if (s.screen === 'consent') {
     return s.setup ? initialState : { ...s, screen: s.consentReturn, consentReturn: null };
   }
-  if (s.screen === 'menu') return { ...s, cancelAsk: true }; // leaving the menu asks first
-  // first guide: back to the consent question, with the camera off again
+  if (s.screen === 'menu') return { ...s, cancelAsk: true }; // ask before leaving the menu
+  // first guide: back to the camera question, camera off again
   if (s.screen === 'guide' && s.setup) {
     return { ...s, screen: 'consent', gestureOn: false, consented: false };
   }
@@ -170,7 +175,7 @@ function back(s) {
   return BACK[s.screen] ? { ...s, screen: BACK[s.screen], draft: null } : s;
 }
 
-// The open palm only goes forward, so "next" wraps from the last page back to page 1.
+// Next or previous page. Next wraps to page 1, because the open palm only goes forward.
 function turnPage(s, step, source) {
   const key = s.screen === 'review' ? 'linePage' : s.screen === 'menu' ? 'page' : null;
   if (!key) return toast(s, 'onlyOnePage', source);
@@ -180,13 +185,14 @@ function turnPage(s, step, source) {
   return toast({ ...s, [key]: page }, 'pageOf', source, { p: page + 1, n: count });
 }
 
+// Next or previous category
 function moveCat(s, step) {
   if (s.screen !== 'menu') return s;
   const i = CATEGORIES.findIndex((c) => c.id === s.cat);
   return { ...s, cat: CATEGORIES[(i + step + CATEGORIES.length) % CATEGORIES.length].id, page: 0 };
 }
 
-// While the cancel box is open, only its own answers work. Thumbs down closes it.
+// The only actions allowed while the "Cancel this order?" box is open
 const CANCEL_BOX_ACTIONS = [
   'keepOrder',
   'cancelOrder',
@@ -196,6 +202,7 @@ const CANCEL_BOX_ACTIONS = [
   'reset',
 ];
 
+// Takes the current state and an action, returns the next state
 export function reducer(s, a) {
   const p = a.payload || {};
   if (s.cancelAsk && !CANCEL_BOX_ACTIONS.includes(a.type)) {
@@ -207,10 +214,10 @@ export function reducer(s, a) {
     case 'reset':
       return initialState;
     case 'start':
-      // the two buttons on the welcome screen: touch goes to the language, gestures ask first
+      // touch: choose a language next; gestures: ask about the camera first
       return { ...s, setup: true, screen: p.gestures ? 'consent' : 'language' };
     case 'setLang':
-      // mid-order: go back to where the customer was, with the order kept
+      // mid-order: return to the same screen with the order kept
       return s.langReturn
         ? { ...s, lang: p.lang, screen: s.langReturn, langReturn: null }
         : { ...s, lang: p.lang, setup: false, screen: 'menu' };
@@ -221,9 +228,9 @@ export function reducer(s, a) {
     case 'keepOrder':
       return { ...s, cancelAsk: false };
     case 'cancelOrder':
-      return initialState; // clears the order, turns the camera off, back to the welcome screen
+      return initialState; // clears the order and turns the camera off
     case 'consent': {
-      // at the start the guide leads on to the language; mid-order it goes back to the order
+      // next is the language at the start, or the order when asked mid-order
       const next = s.setup ? 'language' : s.consentReturn;
       if (p.accept) {
         return {
@@ -238,8 +245,7 @@ export function reducer(s, a) {
       return { ...s, screen: next, consentReturn: null };
     }
     case 'activate':
-      // "Use gestures" mid-order: asks about the camera first, unless already asked in this order.
-      // The gesture guide shows on every activation.
+      // turn gestures on mid-order: ask about the camera only if not agreed yet
       return s.consented
         ? { ...s, gestureOn: true, screen: 'guide', guideReturn: s.screen }
         : { ...s, screen: 'consent', consentReturn: s.screen };

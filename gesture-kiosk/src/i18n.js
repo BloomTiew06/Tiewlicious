@@ -1,4 +1,5 @@
-// All text the customer sees, in English, Bahasa Melayu and Chinese.
+// All text the customer sees, in English (en), Bahasa Melayu (ms) and Chinese (zh).
+// {name} in a text is filled in when it is shown.
 
 export const LANGS = [
   { id: 'en', short: 'EN', name: 'English', hint: 'Continue in English' },
@@ -51,7 +52,7 @@ const TEXT = {
   orderEmpty: { en: 'Your order is empty', ms: 'Pesanan anda kosong', zh: '您的订单是空的' },
   previousPage: { en: 'Previous page', ms: 'Halaman sebelumnya', zh: '上一页' },
 
-  // gesture names and bottom reference
+  // gesture names and what they do
   g_number: { en: 'Numbers', ms: 'Nombor', zh: '数字' },
   g_thumbs_up: { en: 'Thumbs up', ms: 'Ibu jari ke atas', zh: '竖起拇指' },
   g_thumbs_down: { en: 'Thumbs down', ms: 'Ibu jari ke bawah', zh: '拇指向下' },
@@ -132,8 +133,7 @@ const TEXT = {
   noTouch: { en: 'No, use touch only', ms: 'Tidak, sentuhan sahaja', zh: '否，仅使用触屏' },
   changeLanguage: { en: 'Change language', ms: 'Tukar bahasa', zh: '更改语言' },
 
-  // welcome and the start of the gesture path (shown in all three languages, before a language is
-  // chosen, so kept short)
+  // welcome and first camera question (shown in all three languages, so kept short)
   welcome: { en: 'Welcome!', ms: 'Selamat Datang', zh: '欢迎光临' },
   orderByTouch: { en: 'Order by Touch', ms: 'Sentuh untuk memesan', zh: '触摸点餐' },
   orderWithGestures: {
@@ -307,7 +307,7 @@ const CATEGORY_NAMES = {
   desserts: { ms: 'Pencuci mulut', zh: '甜点' },
 };
 
-// [name, description] per item. English comes from kiosk.js.
+// Item names and descriptions: [name, description]. English is in kiosk.js.
 const ITEM_TEXT = {
   b1: {
     ms: ['Burger Daging Klasik', 'Patty daging, keju cheddar, salad, tomato dan sos istimewa.'],
@@ -411,7 +411,7 @@ const ITEM_TEXT = {
   },
 };
 
-// Returns t(key, vars) for one language. Missing text falls back to English.
+// Makes t(key, vars), which looks up text in one language. Missing text is shown in English.
 export function makeT(lang) {
   return (key, vars = {}) => {
     const entry = TEXT[key];

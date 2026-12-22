@@ -1,15 +1,13 @@
-"""Step 2: train / validation / test split and dataset lineage (Table 7, October;
-Section 3.4 transparency about substituted classes).
+"""Step 2: split the hands into train, validation and test sets.
 
-With person IDs (HaGRID) the split is grouped by user_id, so the same person
-never appears in two splits. Folder data has no person IDs, so each version
-folder is split on its own in blocks of consecutive files: near-copy frames stay
-in one split, and every version appears in train, validation and test.
+Neighbouring photos are often near-identical video frames, so they are kept
+together in blocks and a block never sits in two sets. Every version folder
+appears in all three sets.
 
 Outputs
-  data/processed/manifest_split.csv
-  reports/step2/dataset_lineage.json   machine-readable record
-  reports/step2/dataset_lineage.md     tables for Chapter 3 (classes, substitutions, counts)
+  data/processed/manifest_split.csv     the manifest with a split column
+  reports/step2/dataset_lineage.json    record of the sources, classes and counts
+  reports/step2/dataset_lineage.md      the same record as tables
 
 Run:   python step2_split_dataset.py
 """
@@ -24,6 +22,7 @@ from sklearn.model_selection import StratifiedGroupKFold
 
 from common import cfg_path, class_names, load_config, report_dir, save_json
 
+# Description of each class for the lineage report
 SUBSTITUTION_NOTES = {
     "thumbs_up": "Thumb raised, other fingers closed.",
     "thumbs_down": "Thumb pointing down, other fingers closed.",
@@ -38,7 +37,7 @@ SUBSTITUTION_NOTES = {
 
 
 def grouped_holdout(df, frac, seed):
-    """Pick roughly `frac` of the rows as a hold-out fold, grouped by user_id (person-ID data such as HaGRID)."""
+    """Pick about `frac` of the rows, keeping each person in one set (only for data with person IDs)."""
     n_splits = max(2, int(round(1.0 / frac)))
     sgkf = StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=seed)
     _, hold = next(sgkf.split(df, df["label"], groups=df["user_id"]))
@@ -48,11 +47,12 @@ def grouped_holdout(df, frac, seed):
 
 
 def block_ids(df, block_size, min_blocks):
-    """Number each run of consecutive files in a version folder as one block.
+    """Give every run of neighbouring files in a version folder one block name.
 
-    Neighbouring files are often video frames of the same hand, so a block always stays in one split.
-    A version too small to give `min_blocks` blocks of `block_size` files uses smaller blocks
-    (files // min_blocks), so it can still reach train, validation and test."""
+    Small version folders use smaller blocks, so they can still reach all three sets.
+    Returns (block names, block sizes).
+    """
+    # Pad the numbers so img2 sorts before img10
     natural = df["image_path"].astype(str).str.replace(r"\d+", lambda m: m.group(0).zfill(10), regex=True)
     order = df.assign(_k=natural).sort_values(["source", "_k"]).groupby("source").cumcount()
     n_per_source = df.groupby("source")["source"].transform("size")
@@ -61,11 +61,7 @@ def block_ids(df, block_size, min_blocks):
 
 
 def split_per_version(df, test_frac, val_frac, seed):
-    """Split every version folder on its own, block by block.
-
-    The blocks of each version are shuffled and dealt out so that about `test_frac` of its images go to
-    test, `val_frac` to validation and the rest to train, with at least one block in each. Every version
-    (and so every gesture) therefore appears in all three splits in roughly the same proportions."""
+    """Split each version folder on its own: shuffle its blocks and share them out to the three sets."""
     rng = np.random.default_rng(seed)
     split = pd.Series("train", index=df.index, dtype=object)
     for source, part in df.groupby("source", sort=True):
@@ -75,6 +71,7 @@ def split_per_version(df, test_frac, val_frac, seed):
         n = int(sizes.sum())
         if len(blocks) < 3:
             raise SystemExit(f"{source} has only {len(blocks)} block(s); it cannot be split three ways.")
+        # Fill test, then validation; the blocks left over are train
         chosen = {"test": [], "val": []}
         i = 0
         for name, frac in (("test", test_frac), ("val", val_frac)):
@@ -99,21 +96,20 @@ def main():
     s = cfg["split"]
     user_known = bool(df["user_known"].all())
 
-    # Empty split cells are read back as NaN floats; cast to object first so pandas 3.1+ accepts "" as the fill
+    # Split folders made before step 1, if any (astype(object) is needed by pandas 3.1+)
     presplit = df.get("presplit", pd.Series("", index=df.index)).astype(object).fillna("").astype(str)
     in_split = presplit != ""
     if in_split.any() and not in_split.all():
         raise SystemExit("Some images are inside train/validation/test folders and some are not. "
                          "Put every image in a split folder, or none of them.")
     if in_split.all() and {"train", "val", "test"} <= set(presplit):
-        # Data was already split into train / validation / test folders. Keep it.
+        # Already split into folders: keep it
         df["split"] = presplit
         split_method = "kept the train / validation / test folders made before step 1"
     else:
         if in_split.all():
-            # Everything sits in train/ (validation/ and test/ are empty): make the split here instead
             print(f"Only {sorted(set(presplit))} folders hold images, so step 2 makes the train / val / test split.")
-        if user_known:
+        if user_known:                                # person IDs: split by person
             split_method = "StratifiedGroupKFold hold-out, grouped by user_id"
             test_mask = grouped_holdout(df, s["test"], cfg["seed"])
             rest = df[~test_mask].reset_index()
@@ -121,11 +117,7 @@ def main():
             df["split"] = "train"
             df.loc[test_mask, "split"] = "test"
             df.loc[rest.loc[val_mask_rest, "index"].to_numpy(), "split"] = "val"
-        else:
-            # No person IDs (folder data). Many version folders are video frames, so neighbouring files
-            # are near copies. Each run of `block_size` consecutive files in a version folder is one block
-            # and stays in one split, so near copies cannot inflate the test score. Each version folder is
-            # split on its own, so every version appears in train, validation and test.
+        else:                                         # no person IDs (our dataset): split by blocks of files
             b = int(s.get("block_size") or 1)
             min_blocks = int(s.get("min_blocks_per_version") or 7)
             df["user_id"], size = block_ids(df, b, min_blocks)
@@ -138,12 +130,14 @@ def main():
                             "test score is optimistic for new users; the live user test covers that")
             df["split"] = split_per_version(df, s["test"], s["val"], cfg["seed"])
 
+    # Stop if a block or person ended up in two sets
     users = {k: set(df.loc[df["split"] == k, "user_id"]) for k in ("train", "val", "test")}
     overlap = {f"{a}&{b}": len(users[a] & users[b]) for a, b in (("train", "val"), ("train", "test"), ("val", "test"))}
-    if any(overlap.values()) and split_method.startswith(("StratifiedGroupKFold", "Per-version")):   # grouped split must not leak
+    if any(overlap.values()) and split_method.startswith(("StratifiedGroupKFold", "Per-version")):
         raise SystemExit(f"User overlap between splits: {overlap}")
     df.to_csv(proc / "manifest_split.csv", index=False)
 
+    # Count the hands per class, source and version
     classes = class_names(cfg)
     counts = (df.pivot_table(index="label", columns="split", values="sample_id", aggfunc="count", fill_value=0)
               .reindex(index=classes, columns=["train", "val", "test"], fill_value=0))
@@ -156,6 +150,7 @@ def main():
     if missing:
         print(f"WARNING: versions missing from a split: {missing}")
 
+    # Save the record as JSON, then as Markdown tables
     lineage = {
         "created": dt.datetime.now().isoformat(timespec="seconds"),
         "config_hash": cfg["_hash"],

@@ -1,28 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CONFIG } from './kiosk.js';
 
-// Turns recogniser output into kiosk actions.
+// Turns the gestures seen by the Python server (gesture_server.py) into kiosk actions.
 //
-// The Python pipeline sends JSON over a WebSocket, one message per camera frame:
-//   { "type": "frame",
-//     "hands": [{ "label": "three", "confidence": 0.94, "box": [0.4, 0.3, 0.2, 0.3] }] }
-// plus a small camera picture a few times a second for the on-screen preview:
-//   { "type": "preview", "jpeg": "<base64 JPEG, about 320 x 240>" }
+// The server sends two messages:
+//   { type: 'frame', hands: [{ label: 'three', confidence: 0.94, box: [x, y, w, h] }] }
+//   { type: 'preview', jpeg: '...' }   camera picture for the screen
 //
-// How selection works (every sign is held CONFIG.HOLD_MS, 0.8 s):
-//   number sign 1 to 4 -> presses the box with that number straight away (a category, a food, a meal
-//                         option, + or −, a payment way, yes or no in the cancel box). There is no
-//                         second step: thumbs down goes back if it was the wrong one, and the cancel
-//                         box and the order check before payment are the checks for the big steps.
-//   thumbs up          -> the main button (add to order, review, place order)
-//   thumbs down        -> goes back (or leaves category mode)
-//   fist               -> moves the numbers to the food categories (fist again to come back)
-//   open palm          -> next page (wraps to page 1); in category mode it is the number 5
-// Keep holding thumbs up, thumbs down or open palm to do it again (CONFIG.REPEAT_MS): the ring
-// refills, and the gesture fires again when it is full. Holding the number of + or − repeats it
-// every CONFIG.STEP_REPEAT_MS. The same sign as the last action (category 2, then food 2) needs
-// CONFIG.SAME_AGAIN_MS, so a hand still up after one action does not set off the next by mistake.
+// A sign acts once it has been held long enough (timings are in CONFIG, kiosk.js):
+//   number 1 to 4   presses the box with that number
+//   thumbs up       presses the main button
+//   thumbs down     goes back
+//   fist            moves the numbers to the food categories, and back
+//   open palm       next page, or 5 in the food categories
 
+// Gesture names from the server, and what each one is for
 export const GESTURES = {
   thumbs_up: 'confirm',
   thumbs_down: 'back',
@@ -30,37 +22,39 @@ export const GESTURES = {
   open_palm: 'page',
 };
 
-// Number signs, as the recogniser names them (gesture_server.py sends "two" as "peace").
+// Number signs. The server sends "two" as "peace".
 export const NUMBERS = { one: 1, peace: 2, three: 3, four: 4 };
 
-// Gestures that keep firing while held. Not fist (it toggles, so repeats would flip back and
-// forth). Numbers repeat only on + and − (boxes marked `repeat`).
+// Gestures that repeat while held. Numbers repeat only on + and −.
 const REPEATS = new Set(['thumbs_up', 'thumbs_down', 'open_palm']);
 
-// Lets a gesture "press" be logged as a gesture instead of a touch.
+// Tells whether a button was pressed by a gesture or by touch
 let viaGesture = false;
 export const inputSource = () => (viaGesture ? 'gesture' : 'touch');
 
-// One frame -> one token: a gesture name, or "n7" for the number 7.
+// Read one frame. token is the gesture name, "n3" for the number 3, or null.
 function readFrame(msg) {
   const hands = msg.hands ?? [];
   const ok = hands.filter(
     (h) => (h.confidence ?? 1) >= CONFIG.MIN_CONFIDENCE && (GESTURES[h.label] || NUMBERS[h.label]),
   );
-  // weak prediction or a reject class (no_gesture, other)
+  // no hand, or no clear gesture
   if (!ok.length) return { seen: hands.length > 0, token: null };
   const command = ok.find((h) => GESTURES[h.label]);
   if (command) return { seen: true, token: command.label };
   return { seen: true, token: `n${NUMBERS[ok[0].label]}` };
 }
-// Hand box [x, y, w, h] from 0 to 1 in the camera picture, if the pipeline sends one.
+
+// Position of the hand in the camera picture
 const boxOf = (msg) => (msg.hands ?? []).find((h) => Array.isArray(h.box))?.box ?? null;
+// "n3" -> 3, or null if it is not a number
 const numberOf = (token) => (token && token[0] === 'n' ? Number(token.slice(1)) : null);
-// How long a new hold must last: the same sign as the last action takes longer.
+// How long this sign must be held
 const holdTime = (s, token) => (token === s.lastFired ? CONFIG.SAME_AGAIN_MS : CONFIG.HOLD_MS);
-// The numbered box n in a zone ("main" or "cat"), if it is on screen.
+// Find box number n on the screen. zone is "main", "cat" (food categories) or "dialog".
 const boxEl = (kiosk, zone, n) => kiosk?.querySelector(`[data-zone="${zone}"][data-num="${n}"]`);
-// A press made by a gesture (logged as a gesture, not a touch).
+
+// Press a button by gesture
 function press(el) {
   viaGesture = true;
   try {
@@ -70,27 +64,28 @@ function press(el) {
   }
 }
 
+// Starting values for the hold timer
 const fresh = () => ({
   hold: { token: null, start: 0, last: 0, fired: false, firedAt: 0 },
-  seen: 0,
-  read: null, // what the last frame with a hand was read as: a token, or "unclear"
-  lastFired: null, // the sign of the last action
+  seen: 0, // last time a hand was seen
+  read: null, // the last sign read, or "unclear"
+  lastFired: null, // the last sign that acted
   box: null,
   boxAt: 0,
-  active: Date.now(),
+  active: Date.now(), // last time a gesture was seen
   timedOut: false,
 });
 
-// zoneLock: when set (e.g. 'dialog' while the cancel box is open), numbers only point at that zone.
+// zoneLock: limits the numbers to one zone, e.g. 'dialog' while the cancel box is open
 export function useGestures({ on, dispatch, kioskRef, screenKey, zoneLock = null }) {
   const lockRef = useRef(zoneLock);
   lockRef.current = zoneLock;
   const r = useRef(fresh());
   const [view, setView] = useState({});
   const [connected, setConnected] = useState(false);
-  const [preview, setPreview] = useState(null); // latest camera picture from the pipeline
+  const [preview, setPreview] = useState(null); // latest camera picture
 
-  // zone: which set of numbered boxes the numbers point at ("main" or "cat")
+  // The zone the numbers point at: "main", or "cat" after a fist
   const [sel, setSel] = useState({ zone: 'main' });
   const selRef = useRef(sel);
   const select = useCallback((next) => {
@@ -99,7 +94,7 @@ export function useGestures({ on, dispatch, kioskRef, screenKey, zoneLock = null
   }, []);
   useEffect(() => select({ zone: 'main' }), [screenKey, on, select]);
 
-  // How long a held gesture waits after firing before it fires again (null = it does not repeat).
+  // Time until a held sign repeats (null = it does not repeat)
   const repeatAfter = useCallback(
     (token) => {
       const n = numberOf(token);
@@ -112,7 +107,7 @@ export function useGestures({ on, dispatch, kioskRef, screenKey, zoneLock = null
     [kioskRef],
   );
 
-  // What a completed gesture does on the current screen.
+  // Do what the gesture means on the current screen
   const act = useCallback(
     (token) => {
       const zone = lockRef.current ?? selRef.current.zone;
@@ -120,25 +115,23 @@ export function useGestures({ on, dispatch, kioskRef, screenKey, zoneLock = null
       const box = (n) => boxEl(kiosk, zone, n);
       const gesture = (type, payload) => dispatch({ type, payload, source: 'gesture' });
 
-      // in category mode the open palm counts as 5 (there are 5 categories)
+      // the open palm is 5 in the food categories
       const n = token === 'open_palm' && zone === 'cat' ? 5 : numberOf(token);
       if (n) {
         const el = box(n);
         if (!el) return gesture('notice', { key: 'noNumber', vars: { n } });
         if (el.disabled) return gesture('notice', { key: 'notAvailable' });
         press(el);
-        // a category press always takes the numbers back to the food, even when it is the category
-        // already shown (the screen does not change then, so nothing else would switch them back)
+        // after choosing a category, the numbers go back to the food
         if (zone === 'cat') select({ zone: 'main' });
         return;
       }
       if (token === 'fist') {
-        if (lockRef.current) return; // categories are not reachable while a box is open
+        if (lockRef.current) return; // the cancel box is open
         if (!kiosk?.querySelector('[data-zone="cat"]'))
           return gesture('notice', { key: 'fistOnMenu' });
         return select({ zone: zone === 'cat' ? 'main' : 'cat' });
       }
-      // the main button, in category mode too: someone done choosing goes straight to review
       if (token === 'thumbs_up') return gesture('confirm');
       if (token === 'thumbs_down') {
         if (zone === 'cat') return select({ zone: 'main' });
@@ -149,6 +142,7 @@ export function useGestures({ on, dispatch, kioskRef, screenKey, zoneLock = null
     [dispatch, kioskRef, select],
   );
 
+  // Handle one message from the server: time the hold, then act
   const feed = useCallback(
     (msg) => {
       if (!on) return;
@@ -162,7 +156,7 @@ export function useGestures({ on, dispatch, kioskRef, screenKey, zoneLock = null
       const { seen, token } = readFrame(msg);
       if (seen) {
         s.seen = now;
-        s.read = token ?? 'unclear'; // hand in view but no gesture the kiosk knows
+        s.read = token ?? 'unclear';
       }
       const box = boxOf(msg);
       if (box) {
@@ -171,6 +165,7 @@ export function useGestures({ on, dispatch, kioskRef, screenKey, zoneLock = null
       }
       if (!token) return;
       s.active = Date.now();
+      // a new sign, or a gap, starts a new hold
       const h = s.hold;
       if (h.token !== token || now - h.last > CONFIG.FRAME_GAP_MS)
         s.hold = { token, start: now, last: now, fired: false };
@@ -182,7 +177,7 @@ export function useGestures({ on, dispatch, kioskRef, screenKey, zoneLock = null
         s.lastFired = token;
         act(token);
       } else if (s.hold.fired) {
-        const again = repeatAfter(token); // still held after firing: press again once the ring refills
+        const again = repeatAfter(token); // still held: repeat
         if (again != null && now - s.hold.firedAt >= again) {
           s.hold.firedAt = now;
           act(token);
@@ -192,7 +187,7 @@ export function useGestures({ on, dispatch, kioskRef, screenKey, zoneLock = null
     [on, act, repeatAfter],
   );
 
-  // Every frame: hold progress for the gesture bar and the inactivity timer.
+  // Update the progress ring, camera view and inactivity timer
   useEffect(() => {
     if (!on) {
       setView({});
@@ -208,7 +203,7 @@ export function useGestures({ on, dispatch, kioskRef, screenKey, zoneLock = null
       const holding = s.hold.token && now - s.hold.last < CONFIG.FRAME_GAP_MS;
       const n = holding ? numberOf(s.hold.token) : null;
       const need = holding ? holdTime(s, s.hold.token) : CONFIG.HOLD_MS;
-      // after firing, the ring shows the time to the next repeat (full when it does not repeat)
+      // after acting, the ring refills for the next repeat
       const again = holding && s.hold.fired ? repeatAfter(s.hold.token) : null;
       const filled =
         again != null
@@ -217,6 +212,7 @@ export function useGestures({ on, dispatch, kioskRef, screenKey, zoneLock = null
             ? 1
             : (now - s.hold.start) / need;
 
+      // no gesture for too long: turn the camera off
       const left = CONFIG.INACTIVITY_MS - (Date.now() - s.active);
       if (left <= 0 && !s.timedOut) {
         s.timedOut = true;
@@ -226,8 +222,7 @@ export function useGestures({ on, dispatch, kioskRef, screenKey, zoneLock = null
       const hand = now - s.seen < 600;
       const next = {
         hand,
-        // shown on the camera view so people can tell whether their sign is being read
-        seenAs: hand ? s.read : null,
+        seenAs: hand ? s.read : null, // the sign named on the camera view
         hold: holding ? (n ? 'number' : s.hold.token) : null,
         shownNumber: n,
         progress: holding ? Math.round(Math.min(1, filled) * 40) / 40 : 0,
@@ -245,7 +240,7 @@ export function useGestures({ on, dispatch, kioskRef, screenKey, zoneLock = null
     return () => cancelAnimationFrame(raf);
   }, [on, dispatch, repeatAfter]);
 
-  // Connection to the Python recogniser. The camera only runs while gestures are on.
+  // Connect to the Python server. The camera is on only while gestures are on.
   useEffect(() => {
     if (!on || import.meta.env.VITE_DEMO) return undefined;
     let ws;
@@ -261,13 +256,13 @@ export function useGestures({ on, dispatch, kioskRef, screenKey, zoneLock = null
         try {
           feed(JSON.parse(e.data));
         } catch {
-          /* ignore bad message */
+          /* ignore a broken message */
         }
       };
       ws.onclose = () => {
         setConnected(false);
         setPreview(null);
-        if (!stop) retry = setTimeout(connect, 5000);
+        if (!stop) retry = setTimeout(connect, 5000); // try again in 5 s
       };
     };
     connect();

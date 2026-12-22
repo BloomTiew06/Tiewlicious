@@ -1,33 +1,25 @@
-"""Step 5: model evaluation on the test split (Table 7, November; Table 9).
+"""Step 5: test the finished models on the test set.
 
-Run once, after steps 3 and 4 are final. The test split holds hands the
-models have never seen (other people, or runs of frames kept out by step 2).
+Run once, after steps 3 and 4 are final. The test photos were never used in
+training.
 
-What it measures, and where the proposal asks for it
-  - accuracy, precision, recall, F1, confusion matrix .......... Table 7 (Nov)
-  - accuracy per kiosk command (classes that send the same kiosk
-    label count as one command) ................................ gesture set decided 27 Oct
-  - hybrid vs the CNN's own softmax layer ...................... Table 4 rejected
-        the softmax layer in favour of the Decision Tree; this checks that choice.
-        Both tree classifiers from step 4 are reported (single Decision Tree and
-        random forest); the live one (config.yaml `classifier`) is used for the
-        per-version results, the live checks, the mirrored test and the timings
-  - the 0.8 confidence rule: how often a command fires the wrong one  Table 9 (weak
-        detections rejected rather than misclassified). False triggers need hands
-        that are not commands, which the dataset does not have: false_trigger_test.py
-        measures them, and this summary quotes its result when it has been run
-  - time per stage (MediaPipe, CNN, Decision Tree) ............. Table 9 (profile
-        inference speed during evaluation, not after integration)
-  - MediaPipe detection and accuracy in normal, dim and bright
-    light ...................................................... Table 9 (test
-        landmark extraction under several lighting conditions)
+What it measures
+  - accuracy, precision, recall, F1 and confusion matrix of each model
+  - wrong actions when the kiosk only accepts a confidence of 0.8 or more
+  - the effect of the live checks (common.live_checks)
+  - the same photos mirrored, as if shown with the other hand
+  - time per stage
+  - normal, dim and bright light
 
-Outputs in reports/step5/: summary.md, metrics.json, per_class_<model>.csv and
-confusion_<model>.png for decision_tree, random_forest and cnn_softmax, per_source_hybrid.csv
-(live classifier), lighting.csv
+False triggers are measured by false_trigger_test.py. Its result is added to
+the summary if it has been run.
+
+Outputs in reports/step5/
+  summary.md, metrics.json, per_class_<model>.csv, confusion_<model>.png,
+  per_source_hybrid.csv, lighting.csv
 
 Run:   python step5_evaluate.py
-       python step5_evaluate.py --skip-lighting   (no MediaPipe re-run)
+       python step5_evaluate.py --skip-lighting   (faster, no lighting test)
 """
 from __future__ import annotations
 
@@ -51,7 +43,7 @@ NAMES = {"decision_tree": "Hybrid CNN + Decision Tree", "random_forest": "Hybrid
 
 
 def threshold_rates(y, probs, action_idx, reject_idx, t):
-    """Kiosk view of the 0.8 rule: an action only fires when its confidence >= t."""
+    """Correct, wrong and false actions when an action only fires at confidence t or higher."""
     pred, conf = probs.argmax(1), probs.max(1)
     fired = np.isin(pred, action_idx) & (conf >= t)
     is_action, is_reject = np.isin(y, action_idx), np.isin(y, reject_idx)
@@ -61,7 +53,7 @@ def threshold_rates(y, probs, action_idx, reject_idx, t):
 
 
 def rejected_by_checks(predictor, cfg, labels, X, lms, pred):
-    """The live server's 'none of these' checks (common.live_checks): which hands each one turns away."""
+    """Which hands each live check turns away: (unlike training, thumb sideways, fingers do not match)."""
     rej = predictor.rejector
     dist = rej.distance(X) if rej is not None else np.zeros(len(X))
     why = np.array([live_checks(labels[k], lm, d, rej.threshold if rej is not None else None, cfg)[1]
@@ -70,14 +62,13 @@ def rejected_by_checks(predictor, cfg, labels, X, lms, pred):
 
 
 def thumb_rule(labels, cfg, pred, lms):
-    """The live server's answer changes by hand shape: an open hand is palm or four (common.open_hand),
-    the one and two shapes are one and two (common.number_shape), and the thumb decides palm or four (common.palm_or_four)."""
+    """Correct the model's answers by finger shape, as the live server does."""
     return np.array([labels.index(palm_or_four(number_shape(open_hand(labels[k], lm, cfg), lm, cfg), lm, cfg))
                      for k, lm in zip(pred, lms)])
 
 
 def gated_rates(y, pred, rejected, action_idx):
-    """What the kiosk would do once the checks run: answer, or say nothing."""
+    """Results once the live checks are applied: how many hands are rejected, and how good the rest are."""
     is_action, kept = np.isin(y, action_idx), ~rejected
     return {"rejected": float(rejected.mean()),
             "accuracy_of_accepted": float((pred == y)[kept].mean()) if kept.any() else None,
@@ -85,7 +76,7 @@ def gated_rates(y, pred, rejected, action_idx):
 
 
 def mirrored_test(predictor, cfg, labels, df, proc, y, action_idx, batch=256):
-    """Every test crop mirrored, as if shown with the other hand."""
+    """Test every photo mirrored, as if shown with the other hand."""
     crops = load_crops(df["crop_path"], proc)[:, :, ::-1]
     lms = crop_landmarks(df).copy()
     lms[:, :, 0] = (crops.shape[2] - 1) - lms[:, :, 0]
@@ -96,6 +87,7 @@ def mirrored_test(predictor, cfg, labels, df, proc, y, action_idx, batch=256):
 
 
 def relight(img, gain, bias, gamma, noise, rng):
+    """Change the light in a photo (brightness, contrast, noise)."""
     f = np.power(np.clip(img.astype(np.float32) / 255.0, 0, 1), gamma) * gain + bias / 255.0
     if noise:
         f = f + rng.normal(0, noise / 255.0, f.shape)
@@ -103,6 +95,7 @@ def relight(img, gain, bias, gamma, noise, rng):
 
 
 def lighting_test(cfg, test_df, predictor):
+    """Test the full pipeline on the same photos in normal, dim and bright light."""
     rng = np.random.default_rng(cfg["seed"])
     k = cfg["evaluation"]["lighting_per_class"]
     sample = pd.concat([g.sample(min(k, len(g)), random_state=cfg["seed"]) for _, g in test_df.groupby("label")])
@@ -116,9 +109,9 @@ def lighting_test(cfg, test_df, predictor):
                 continue
             img = relight(img, p["gain"], p["bias"], p["gamma"], p["noise"], rng)
             box = json.loads(r["bbox_norm"]) if isinstance(r["bbox_norm"], str) and r["bbox_norm"] else None
-            fixed, dark = enhance_low_light(img, cfg)             # what the live server does with a dark frame
+            fixed, dark = enhance_low_light(img, cfg)             # as the live server does
             found, correct = run_one(detector, predictor, fixed, box, cfg, r["label"])
-            if dark:                                               # the same photo without the low-light step
+            if dark:                                               # again without brightening, to compare
                 found_raw, correct_raw = run_one(detector, predictor, img, box, cfg, r["label"])
             else:
                 found_raw, correct_raw = found, correct
@@ -133,7 +126,7 @@ def lighting_test(cfg, test_df, predictor):
 
 
 def run_one(detector, predictor, img, box, cfg, label):
-    """MediaPipe then the classifier on one photo: (hand found, found and correct)."""
+    """Run the full pipeline on one photo. Returns (hand found, found and correct)."""
     hand, _, _ = detect_annotated_hand(detector, img, box, cfg)
     if hand is None:
         return False, False
@@ -142,7 +135,7 @@ def run_one(detector, predictor, img, box, cfg, label):
 
 
 def tree_info(model) -> dict:
-    """Size of the live tree classifier: one Decision Tree, or a forest of them."""
+    """Size of the tree or forest."""
     if hasattr(model, "estimators_"):
         depths = [e.get_depth() for e in model.estimators_]
         return {"trees": len(depths), "mean_depth": round(float(np.mean(depths)), 1),
@@ -152,6 +145,7 @@ def tree_info(model) -> dict:
 
 
 def timeit(fn, n):
+    """Median time of a function in ms, after a short warm-up."""
     for i in range(min(10, n)):
         fn(i)
     ts = []
@@ -177,25 +171,27 @@ def main():
     proc = cfg_path(cfg, "processed_dir")
     out = report_dir(cfg, "step5")
 
+    # Load the test hands and the trained models
     test = np.load(proc / "features" / "embeddings_test.npz", allow_pickle=True)
     y = test["y"]
     manifest = pd.read_csv(proc / "manifest_split.csv")
     df = manifest.set_index("sample_id").loc[test["sample_id"]].reset_index()
-    predictor = GesturePredictor(cfg)                     # the trained CNN extractor and the live tree classifier
+    predictor = GesturePredictor(cfg)
     tree, extractor = predictor.tree, predictor.extractor
     live_key = predictor.classifier
     probs = {}
-    for key in ("decision_tree", "random_forest"):        # every tree classifier step 4 trained
+    for key in ("decision_tree", "random_forest"):
         path = cfg_path(cfg, "models_dir") / f"{key}.joblib"
         if key == live_key:
             probs[key] = full_proba(tree, test["X"], n)
         elif path.exists():
             probs[key] = full_proba(joblib.load(path), test["X"], n)
     probs["cnn_softmax"] = test["cnn_probs"]
-    # Per kiosk command: classes that send the same kiosk label count as one command
+    # Kiosk commands: classes sent under the same name count as one
     commands = sorted({kiosk_label(cfg, c) for c in labels})
     to_cmd = np.array([commands.index(kiosk_label(cfg, c)) for c in labels])
 
+    # Scores of each model
     metrics = {}
     for key, p in probs.items():
         pred = p.argmax(1)
@@ -208,17 +204,17 @@ def main():
         pd.DataFrame(rep).T.round(4).to_csv(out / f"per_class_{key}.csv")
         plot_confusion(confusion_matrix(y, pred, labels=range(n)), labels, f"{NAMES[key]} (test)", out / f"confusion_{key}.png")
 
-    # Accuracy per variant folder (e.g. three/three_v5): shows whether one way of making a gesture is weaker
-    hyb = probs[live_key].argmax(1)                      # the live classifier
+    # Accuracy per version folder, to see if one way of making a sign is weaker
+    hyb = probs[live_key].argmax(1)
     per_source = (pd.DataFrame({"label": df["label"], "source": df["source"], "correct": hyb == y})
                   .groupby(["label", "source"])["correct"].agg(test_hands="size", accuracy="mean")
                   .reset_index().sort_values("accuracy"))
     per_source.round(4).to_csv(out / "per_source_hybrid.csv", index=False)
 
-    # The "none of these" checks the live server applies (fixes for in-between and unknown hands)
+    # Results with the live checks
     lm_test = crop_landmarks(df)
     checks = {}
-    live = thumb_rule(labels, cfg, hyb, lm_test)           # as the live server answers: the thumb decides palm / four
+    live = thumb_rule(labels, cfg, hyb, lm_test)
     if cfg.get("palm_or_four"):
         pf = np.isin(y, [labels.index(c) for c in ("palm", "four") if c in labels])
         checks["palm_or_four"] = {"palm_four_accuracy_model": float((hyb == y)[pf].mean()),
@@ -229,10 +225,9 @@ def main():
         checks["with_rejection"] = {**gated_rates(y, live, far | sideways | fingers, action_idx),
                                      "rejected_far": float(far.mean()), "rejected_sideways_thumb": float(sideways.mean()),
                                      "rejected_fingers": float((fingers & ~far).mean())}
-    # The same test hands shown with the other hand (most number-sign photos show one hand only)
     checks["mirrored_test"] = mirrored_test(predictor, cfg, labels, df, proc, y, action_idx)
 
-    # Time per stage for one hand, as at the kiosk (batch of one)
+    # Time per stage for one hand
     k = min(cfg["evaluation"]["latency_samples"], len(df))
     crops, lms = load_crops(df["crop_path"][:k], proc), lm_test[:k]
     cnn_in = lambda i: model_inputs(cnn_images(crops[i:i + 1], lms[i:i + 1], cfg), landmark_features(lms[i:i + 1]))  # noqa: E731
@@ -246,6 +241,7 @@ def main():
         light = lighting_test(cfg, df, predictor)
         light.round(4).to_csv(out / "lighting.csv")
 
+    # Save everything as JSON, then write the readable summary
     result = {"test_hands": int(len(y)), "test_users": int(df["user_id"].nunique()), "metrics": metrics, **checks,
               "latency_ms_median": latency, "live_classifier": live_key, "tree": tree_info(tree),
               "lighting": None if light is None else light.round(4).to_dict(orient="index"), "config_hash": cfg["_hash"]}
@@ -285,6 +281,7 @@ def main():
     if not reject_idx:
         md += ["", f"False trigger at {t_conf} needs test photos of a no_gesture class (reject_classes in config.yaml), "
                "which the dataset does not have, so it shows n/a. The false trigger test below measures it instead."]
+    # Add the false trigger results, if that test has been run
     ft = cfg_path(cfg, "reports_dir") / "false_trigger"
     if not any((ft / n).exists() for n in ("images_summary.json", "live_summary.json")):
         md += ["", "False trigger test: not run yet. Run python false_trigger_test.py --live --seconds 120 --preview "

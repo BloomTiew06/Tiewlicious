@@ -1,22 +1,16 @@
-"""Start the whole Tiewlicious kiosk with one command (or double-click start_kiosk.bat).
+"""Starts the whole kiosk with one command (or double-click start_kiosk.bat).
 
-What it starts, in one window:
-  1. the gesture recogniser, hand-recognition/gesture_server.py (MediaPipe, CNN, Decision Tree).
-     Its camera stays OFF until the customer says "Yes, use gestures" (proposal 3.2 and 3.6).
-  2. the kiosk screens, served from gesture-kiosk/dist at http://localhost:8080.
-     They are rebuilt first if anything in gesture-kiosk/src changed since the last build.
-  3. the kiosk in its own desktop app window ("Tiewlicious Kiosk"), with no browser tabs or address bar.
-     This uses pywebview (Microsoft Edge WebView2, built into Windows). Without pywebview it falls
-     back to an Edge or Chrome app window.
-Closing the kiosk window, or Ctrl+C in the terminal, stops everything and releases the camera.
+1. Builds the kiosk screens if they changed, and serves them at http://localhost:8080
+2. Starts the gesture recogniser (hand-recognition/gesture_server.py), camera off
+3. Opens the kiosk in its own window
 
-  python start_kiosk.py                     normal window (development, demos)
-  python start_kiosk.py --kiosk             full screen, no browser bars (UAT). Alt+F4 to leave.
-  python start_kiosk.py --touch-only        screens only, no camera or recogniser
-  python start_kiosk.py --log reports/live_latency.csv     any other option goes to gesture_server.py
+Closing the window, or Ctrl+C in the terminal, stops everything.
 
-The recogniser always runs with hand-recognition/.venv, where TensorFlow and MediaPipe are
-installed. pywebview is in hand-recognition/requirements.txt (pip install pywebview).
+  python start_kiosk.py                normal window
+  python start_kiosk.py --kiosk        full screen (Alt+F4 to leave)
+  python start_kiosk.py --touch-only   screens only, no camera or gestures
+
+Any other option, such as --log, is passed on to gesture_server.py.
 """
 from __future__ import annotations
 
@@ -38,7 +32,7 @@ RECOGNISER = ROOT / "hand-recognition"
 
 
 def needs_build(kiosk: Path) -> bool:
-    """True when dist/ is missing or older than any file the build uses."""
+    """True if the screens were never built, or changed since the last build."""
     built = kiosk / "dist" / "index.html"
     if not built.exists():
         return True
@@ -48,12 +42,13 @@ def needs_build(kiosk: Path) -> bool:
 
 
 def packages_installed(kiosk: Path) -> bool:
-    """True when the kiosk's packages are really installed (Vite is there), not just a node_modules folder."""
+    """True if the kiosk's npm packages are fully installed."""
     tools = kiosk / "node_modules" / ".bin"
     return (tools / "vite.cmd").exists() or (tools / "vite").exists()
 
 
 def use_last_build(kiosk: Path, why: str) -> None:
+    """If building fails, use the last working build. Stop if there is none."""
     if (kiosk / "dist" / "index.html").exists():
         print(f"{why}\nUsing the last working build in gesture-kiosk/dist (your newest screen changes are not in it).")
         return
@@ -61,6 +56,7 @@ def use_last_build(kiosk: Path, why: str) -> None:
 
 
 def build(kiosk: Path) -> None:
+    """Install the kiosk's packages if needed, then build the screens."""
     npm = shutil.which("npm.cmd") or shutil.which("npm")
     if npm is None:
         use_last_build(kiosk, "Node.js was not found, so the kiosk screens could not be rebuilt (install Node.js).")
@@ -77,11 +73,13 @@ def build(kiosk: Path) -> None:
 
 
 class QuietHandler(http.server.SimpleHTTPRequestHandler):
-    def log_message(self, *args):          # one line per file request would bury the recogniser's messages
+    """Serves the files without printing a line for each one."""
+    def log_message(self, *args):
         pass
 
 
 def serve(directory: Path, port: int) -> http.server.ThreadingHTTPServer:
+    """Serve the built screens on this computer only."""
     handler = functools.partial(QuietHandler, directory=str(directory))
     try:
         server = http.server.ThreadingHTTPServer(("127.0.0.1", port), handler)
@@ -92,7 +90,7 @@ def serve(directory: Path, port: int) -> http.server.ThreadingHTTPServer:
 
 
 def recogniser_python(recogniser: Path) -> str:
-    """The venv's Python (has TensorFlow and MediaPipe); falls back to the Python running this file."""
+    """The Python in hand-recognition/.venv, or the current one if there is no .venv."""
     for exe in (recogniser / ".venv" / "Scripts" / "python.exe", recogniser / ".venv" / "bin" / "python"):
         if exe.exists():
             return str(exe)
@@ -100,7 +98,7 @@ def recogniser_python(recogniser: Path) -> str:
 
 
 def find_browser() -> str | None:
-    """Edge or Chrome, for a clean app window or full-screen kiosk mode."""
+    """Path of Edge or Chrome, if installed."""
     names = ["msedge", "chrome", "google-chrome", "chromium", "chromium-browser"]
     known = [Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
              Path(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"),
@@ -110,15 +108,16 @@ def find_browser() -> str | None:
 
 
 def screen_size(webview) -> tuple[float, float] | None:
-    """The screen size in the same units as window sizes (Windows display scaling applied, so a
-    1920 x 1080 laptop at 150% gives 1280 x 720). Reading it in real pixels instead made the window
-    bigger than the screen, so Windows showed it as if maximised."""
+    """Screen size, allowing for Windows display scaling.
+
+    Without this the window can open larger than the screen.
+    """
     if sys.platform == "win32":
         try:
             import ctypes
             user32, gdi32 = ctypes.windll.user32, ctypes.windll.gdi32
             dc = user32.GetDC(0)
-            width, height = gdi32.GetDeviceCaps(dc, 118), gdi32.GetDeviceCaps(dc, 117)  # real pixels
+            width, height = gdi32.GetDeviceCaps(dc, 118), gdi32.GetDeviceCaps(dc, 117)  # full width and height in pixels
             user32.ReleaseDC(0, dc)
             scale = ctypes.windll.shcore.GetScaleFactorForDevice(0) / 100 or 1.0   # e.g. 1.5 at 150%
             return width / scale, height / scale
@@ -131,16 +130,18 @@ def screen_size(webview) -> tuple[float, float] | None:
         return None
 
 
-# ---- window size and position: change these to try other sizes --------------------------------
-WINDOW_HEIGHT = 0.9      # window height as a share of the screen height
-WINDOW_SHAPE = 0.62      # window width / height (the kiosk itself is 9:16 = 0.5625, so a bit of side space)
-WINDOW_FALLBACK = (600, 960)   # used only if the screen size cannot be read
+# Window size: change these to try other sizes
+WINDOW_HEIGHT = 0.9      # share of the screen height
+WINDOW_SHAPE = 0.62      # width / height (the kiosk is 0.5625, plus some side space)
+WINDOW_FALLBACK = (600, 960)   # used if the screen size cannot be read
 
 
 def window_place(webview) -> tuple[int, int, int | None, int | None]:
-    """Window width, height and top-left corner (x, y), so it opens in the middle of the screen.
-    x and y are worked out here instead of left to the window library: its own centring is
-    done before Windows display scaling resizes the window, which left it off centre."""
+    """Window width, height, x and y, so it opens in the middle of the screen.
+
+    Worked out here because the window library does not centre it correctly when
+    Windows display scaling is on.
+    """
     size = screen_size(webview)
     if size is None:
         return (*WINDOW_FALLBACK, None, None)
@@ -151,8 +152,10 @@ def window_place(webview) -> tuple[int, int, int | None, int | None]:
 
 
 def app_window(url: str, full_screen: bool):
-    """The kiosk as a desktop app window. Returns a function that shows it and waits until it is
-    closed, or None when pywebview is not installed."""
+    """Prepare the kiosk's own app window (pywebview).
+
+    Returns a function that shows it until it is closed, or None if pywebview is missing.
+    """
     try:
         import webview
     except ImportError:
@@ -164,11 +167,12 @@ def app_window(url: str, full_screen: bool):
 
 
 def open_browser(url: str, full_screen: bool) -> subprocess.Popen | None:
+    """Open the kiosk in an Edge or Chrome window instead."""
     exe = find_browser()
     if exe is None:
         webbrowser.open(url)
         return None
-    # Own profile, so the window opens as its own app even if the browser is already running
+    # A separate profile, so it opens as its own window even if the browser is already running
     profile = Path(tempfile.gettempdir()) / "tiewlicious-kiosk-browser"
     args = [exe, f"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check"]
     width, height, x, y = window_place(None)
@@ -186,15 +190,19 @@ def main(argv=None):
     ap.add_argument("--port", type=int, default=8080, help="port for the kiosk screens (default 8080)")
     args, recogniser_args = ap.parse_known_args(argv)
 
+    # 1. Kiosk screens
     if needs_build(KIOSK):
         build(KIOSK)
     web = serve(KIOSK / "dist", args.port)
     url = f"http://localhost:{args.port}"
 
+    # 2. Gesture recogniser
     server = None
     if not args.touch_only:
         server = subprocess.Popen([recogniser_python(RECOGNISER), "gesture_server.py", *recogniser_args],
                                   cwd=RECOGNISER)
+
+    # 3. Kiosk window
     app = None if args.no_browser or args.browser else app_window(url, args.kiosk)
     if app is None and not args.no_browser and not args.browser:
         print("pywebview is not installed, so the kiosk opens in a browser window instead "
@@ -205,8 +213,9 @@ def main(argv=None):
           "here to stop everything.\n")
     try:
         if app:
-            app()                          # shows the app window and waits until it is closed
+            app()                          # waits here until the window is closed
             return
+        # Browser window: keep running until Ctrl+C
         while server is None or server.poll() is None:
             time.sleep(0.5)
         print("\nThe gesture recogniser stopped (see its message above). Touch still works in the kiosk window.")

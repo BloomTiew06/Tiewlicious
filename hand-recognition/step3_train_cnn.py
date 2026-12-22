@@ -1,22 +1,17 @@
-"""Step 3 (Agile cycle 2, Section 3.5 stage 2): CNN feature extraction.
+"""Step 3: train the CNN that turns a hand into 128 features.
 
-TensorFlow/Keras CNN (Section 3.3.2). It takes the pre-processed hand crop and
-the 21 landmarks (Table 7: landmark and image features) and learns a
-128-value feature vector, the 'embedding'. A softmax head sits on top only so
-the network can be trained. In the final system the embedding is passed to
-the Decision Tree (step 4).
+The CNN takes the hand crop and the 21 landmarks. Its softmax layer is only
+used for training; the live system passes the 128 features to the tree
+classifier from step 4.
 
-Section 3.5 asks for the CNN to be tested on its own, separately from the
-classifier, so a later problem can be traced to the right stage. Two checks:
-  - the softmax head on the validation split (is the network learning?)
-  - a 5-nearest-neighbour check on the embedding itself (are the features
-    the tree will receive good enough to separate the gestures?)
+The CNN is tested on its own with the validation set, in two ways:
+  - the softmax layer: is the network learning?
+  - 5 nearest neighbours on the features: do they separate the gestures?
 
 Outputs
-  models/cnn.keras, models/feature_extractor.keras, models/labels.json
-  data/processed/features/embeddings_{train,val,test}.npz
-  reports/step3/history.csv, training_curves.png, model_summary.txt,
-                feature_check.json, val_confusion_softmax.png
+  models/                          cnn.keras, feature_extractor.keras, labels.json
+  data/processed/features/         the 128 features of every hand
+  reports/step3/                   training curves, model summary, validation results
 
 Run:   python step3_train_cnn.py              (full training)
        python step3_train_cnn.py --epochs 3   (quick trial)
@@ -38,19 +33,23 @@ from common import (HAND_CONNECTIONS, PALM_POINTS, cfg_path, class_names, classi
 
 
 def load_split(df, proc, labels):
+    """Load the crops, landmarks and class numbers of one set."""
     y = df["label"].map({c: i for i, c in enumerate(labels)}).to_numpy(np.int64)
     return load_crops(df["crop_path"], proc), crop_landmarks(df), y
 
 
 def augment_sample(img, lm, a, rng):
-    """Random change to one training crop (Section 3.4, Table 9): mirror (left vs right hand),
-    rotation, scale and brightness. The landmarks move with the image so both inputs agree."""
+    """Randomly change one training photo: mirror, rotate, resize and brighten.
+
+    The landmarks move with the image, so both inputs still match.
+    """
     S = img.shape[0]
     lm = lm.copy()
     if a.get("flip") and rng.random() < a["flip"]:
-        # Most number-sign photos show one hand only; mirroring teaches the other hand too
+        # Mirror, so left and right hands both work
         img = img[:, ::-1]
         lm[:, 0] = (S - 1) - lm[:, 0]
+    # Rotate and resize
     ang = rng.uniform(-a["rotation_deg"], a["rotation_deg"])
     sc = rng.uniform(1 - a["scale"], 1 + a["scale"])
     M = cv2.getRotationMatrix2D((S / 2, S / 2), ang, sc)
@@ -58,26 +57,26 @@ def augment_sample(img, lm, a, rng):
                          borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0))
     lm[:, :2] = warp_points(lm[:, :2], M)
     lm[:, 2] *= sc
+    # Brightness
     img = np.clip(img.astype(np.float32) * rng.uniform(1 - a["brightness"], 1 + a["brightness"]), 0, 255)
     return img.astype(np.uint8), lm
 
 
-FINGERS = [(5, 6, 7, 8), (9, 10, 11, 12), (13, 14, 15, 16), (17, 18, 19, 20)]    # index, middle, ring, little
+# Landmarks of the index, middle, ring and little finger, from knuckle to tip
+FINGERS = [(5, 6, 7, 8), (9, 10, 11, 12), (13, 14, 15, 16), (17, 18, 19, 20)]
 
 
 def straight_fingers(lm):
-    """True for each finger (index to little) whose tip is clearly further from the wrist than its middle joint."""
+    """True for each straight finger (index to little)."""
     d = np.linalg.norm(lm[:, :2] - lm[0, :2], axis=1)
     return [bool(d[tip] > 1.1 * d[pip]) for _, pip, _, tip in FINGERS]
 
 
 def spread_fingers(img, lm, gap_deg, width):
-    """Fan the straight fingers apart (gap_deg > 0) or together (< 0) around their knuckles.
+    """Move the straight fingers apart (gap_deg > 0) or together (< 0).
 
-    A narrow V and a wide V are both 'two', but the photos only show narrow ones, so the model had
-    never seen a wide one. This makes the gap between neighbouring straight fingers change by gap_deg.
-    Works on the colour-free crop (black around the hand), so a moved finger leaves clean black behind.
-    The thumb is never moved: where it sits is what separates palm from four.
+    The photos mostly show narrow gaps, so this teaches the CNN wide ones too.
+    The thumb never moves, because it is what separates palm from four.
     """
     straight = [k for k, ok in enumerate(straight_fingers(lm)) if ok]
     if not straight or not gap_deg:
@@ -85,12 +84,16 @@ def spread_fingers(img, lm, gap_deg, width):
     S, lm, out = img.shape[0], lm.copy(), img.copy()
     pts = lm[:, :2]
     thick = max(2, int(round(float(np.linalg.norm(pts[0] - pts[9])) * width)))
-    keep = np.zeros((S, S), np.uint8)                                  # palm and thumb stay as they are
+
+    # The palm and thumb stay as they are
+    keep = np.zeros((S, S), np.uint8)
     cv2.fillConvexPoly(keep, cv2.convexHull(np.round(pts[PALM_POINTS]).astype(np.int32)), 1)
-    for a, b in HAND_CONNECTIONS[:4]:                                  # the thumb
+    for a, b in HAND_CONNECTIONS[:4]:
         cv2.line(keep, tuple(np.round(pts[a]).astype(int)), tuple(np.round(pts[b]).astype(int)), 1, thick)
+
+    # Cut out each straight finger and work out its turn around the knuckle
     axis, thumb_side = pts[9] - pts[0], pts[5] - pts[17]
-    turn = np.sign(axis[0] * thumb_side[1] - axis[1] * thumb_side[0])  # rotation sign that moves towards the thumb
+    turn = np.sign(axis[0] * thumb_side[1] - axis[1] * thumb_side[0])  # direction towards the thumb
     centre = np.mean(straight)
     pieces = []
     for k in straight:
@@ -102,11 +105,13 @@ def spread_fingers(img, lm, gap_deg, width):
         for c in q:
             cv2.circle(m, c, thick // 2, 1, -1)
         m = (m > 0) & (keep == 0)
-        phi = np.radians(turn * gap_deg * (centre - k))                # outer fingers turn most
+        phi = np.radians(turn * gap_deg * (centre - k))                # outer fingers turn the most
         c, s_ = np.cos(phi), np.sin(phi)
         cx, cy = pts[chain[0]]
         M = np.float32([[c, -s_, (1 - c) * cx + s_ * cy], [s_, c, -s_ * cx + (1 - c) * cy]])
         pieces.append((m, M, chain))
+
+    # Erase the old fingers, then draw the turned ones
     for m, _, _ in pieces:
         out[m] = 0
     for m, M, chain in pieces:
@@ -118,7 +123,7 @@ def spread_fingers(img, lm, gap_deg, width):
 
 
 def make_sequence(images, lms, y, cfg, augment, shuffle, sample_weight=None):
-    """Feeds batches to Keras. With augment=True each crop goes through augment_sample()."""
+    """Feeds the photos to Keras in batches, with random changes when augment=True."""
     import keras
 
     a, bs = cfg["cnn"]["augment"], cfg["cnn"]["batch_size"]
@@ -154,13 +159,15 @@ def make_sequence(images, lms, y, cfg, augment, shuffle, sample_weight=None):
 
 
 def build_model(n_classes, cfg):
-    """Image branch (spatial features of the hand) + landmark branch (joint
-    geometry), joined into one embedding. Kept small so it runs on standard
-    hardware without a GPU (Section 1.4 platform scope)."""
+    """The CNN: an image branch and a landmark branch, joined into 128 features.
+
+    Kept small so it runs on a normal laptop without a GPU.
+    """
     import keras
     from keras import layers
 
     c, size = cfg["cnn"], cfg["preprocess"]["img_size"]
+    # Image branch: four convolution blocks
     img_in = keras.Input((size, size, 3), name="image")
     x = img_in
     for filters in (32, 64, 128, 128):
@@ -172,10 +179,12 @@ def build_model(n_classes, cfg):
     x = layers.GlobalAveragePooling2D()(x)
     x = layers.Dense(128, activation="relu", name="image_features")(x)
 
+    # Landmark branch
     lm_in = keras.Input((63,), name="landmarks")
     z = layers.Dense(128, activation="relu")(lm_in)
     z = layers.Dense(64, activation="relu", name="landmark_features")(z)
 
+    # Join both branches
     h = layers.Dropout(c["dropout"])(layers.Concatenate()([x, z]))
     emb = layers.Dense(c["embedding_size"], activation="relu", name="embedding")(h)
     out = layers.Dense(n_classes, activation="softmax", name="softmax_head")(layers.Dropout(0.3)(emb))
@@ -186,6 +195,7 @@ def build_model(n_classes, cfg):
 
 
 def plot_history(hist, out):
+    """Save the loss and accuracy curves."""
     plt = pyplot()
     fig, axes = plt.subplots(1, 2, figsize=(10, 3.6))
     for ax, key in zip(axes, ("loss", "accuracy")):
@@ -219,7 +229,7 @@ def main():
     print({k: len(v) for k, v in parts.items()})
     data = {k: load_split(v, proc, labels) for k, v in parts.items()}
 
-    # Class weights so smaller classes count as much as larger ones (Table 9, class imbalance)
+    # Give smaller classes more weight, so every class counts the same
     from sklearn.utils.class_weight import compute_sample_weight
     sw = compute_sample_weight("balanced", data["train"][2]).astype(np.float32)
 
@@ -229,6 +239,7 @@ def main():
     (out / "model_summary.txt").write_text("\n".join(lines), encoding="utf-8")
     print(f"Parameters: {model.count_params():,}")
 
+    # Train; stop early when the validation loss no longer improves
     c = cfg["cnn"]
     callbacks = [
         keras.callbacks.EarlyStopping(monitor="val_loss", patience=c["early_stopping_patience"], restore_best_weights=True),
@@ -242,12 +253,14 @@ def main():
     train_min = (time.time() - t0) / 60
     plot_history(hist.history, out)
 
+    # Save the full CNN, and the part that outputs the 128 features
     model.save(models / "cnn.keras")
     extractor = keras.Model(inputs=model.input, outputs=model.get_layer("embedding").output, name="feature_extractor")
     extractor.save(models / "feature_extractor.keras")
     (models / "labels.json").write_text(json.dumps({"classes": labels, "img_size": cfg["preprocess"]["img_size"],
                                                     "config_hash": cfg["_hash"]}, indent=2))
 
+    # Save the features of every hand for steps 4 and 5
     feat_dir = proc / "features"
     feat_dir.mkdir(parents=True, exist_ok=True)
     embs, probs = {}, {}
@@ -259,7 +272,7 @@ def main():
                             sample_id=parts[k]["sample_id"].to_numpy(),
                             user_id=parts[k]["user_id"].astype(str).to_numpy())
 
-    # Stage 2 test, on the CNN alone
+    # Test the CNN on its own with the validation set
     from sklearn.neighbors import KNeighborsClassifier
     from sklearn.preprocessing import StandardScaler
     yva = data["val"][2]

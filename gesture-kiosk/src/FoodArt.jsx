@@ -1,4 +1,7 @@
-// Flat food illustrations, one per menu item, drawn in a 200 x 200 box.
+// Food drawings, one per menu item, each in a 200 x 200 box.
+// Add a new one to ART at the bottom.
+
+// Colours
 
 const C = {
   bun: '#E9A23B',
@@ -79,18 +82,20 @@ const C = {
   shadow: 'rgba(0,0,0,0.10)',
 };
 
+// Shadow under the food
 const Shadow = ({ y = 182, rx = 70 }) => <ellipse cx="100" cy={y} rx={rx} ry="8" fill={C.shadow} />;
 const range = (n) => Array.from({ length: n }, (_, i) => i);
 
 /* ---------- burgers: stacked layers ---------- */
 
-const BW = 150;
+const BW = 150; // burger width, then its left and right edges
 const BL = 100 - BW / 2;
 const BR = 100 + BW / 2;
+// n x positions spread evenly across the burger
 const spread = (n, pad = 14, w = BW) =>
   range(n).map((i) => 100 - w / 2 + pad + (i * (w - 2 * pad)) / (n - 1));
 
-// wavy-bottomed strip, used for lettuce and sauces
+// Strip with a wavy bottom, for lettuce and sauces
 function wavy(y, h, n = 8, x0 = BL - 8, x1 = BR + 8) {
   const step = (x1 - x0) / n;
   let d = `M${x0} ${y} H${x1}`;
@@ -103,7 +108,7 @@ function wavy(y, h, n = 8, x0 = BL - 8, x1 = BR + 8) {
 
 const sauce = (color) => [6, (y) => <path d={wavy(y, 4, 12, BL + 2, BR - 2)} fill={color} />];
 
-// [height, draw(top y)]
+// Burger layers: [height, function that draws the layer at y]
 const LAYER = {
   bunTop: [
     52,
@@ -365,7 +370,7 @@ const LAYER = {
   ketchup: sauce(C.ketchup),
 };
 
-// layers listed top to bottom, like reading a burger
+// Stacks the layers, listed from top to bottom
 function Burger({ layers, scale = 1 }) {
   const parts = [...layers].reverse();
   const total = parts.reduce((n, name) => n + LAYER[name][0] - 2, 0);

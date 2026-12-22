@@ -1,22 +1,16 @@
-"""Step 1 (Agile cycle 1, Section 3.5 stage 1): MediaPipe hand-landmark extraction
-and data preparation (Section 3.4).
+"""Step 1: find the hand in every dataset photo with MediaPipe.
 
-Reads the public dataset, keeps only the gesture classes mapped in config.yaml,
-runs MediaPipe on every labelled hand, and stores a pre-processed crop plus the
-21 landmarks. The detection report is the stage 1 test: any MediaPipe weakness
-shows up here, before anything is built on top of it.
+Reads the photos of the classes in config.yaml, then saves a clean hand crop
+and the 21 landmarks of each hand. The report shows how often MediaPipe found
+the hand.
 
 Outputs
-  data/processed/crops/<class>/<sample_id>.png
-  data/processed/manifest.csv           one row per extracted hand
-  reports/step1/detection_report.csv    detection rate per source label
-  reports/step1/detection_rate.png      figure for the report
-  reports/step1/contact_<class>.jpg     visual check of the crops
-  reports/step1/misses.csv              hands MediaPipe could not find
-  reports/step1/summary.json
+  data/processed/crops/<class>/*.png    hand crops
+  data/processed/manifest.csv           one row per hand
+  reports/step1/                        detection rates, missed photos, sample crops
 
-Run:   python step1_extract_landmarks.py            (full run)
-       python step1_extract_landmarks.py --limit 300 (quick trial on 300 images)
+Run:   python step1_extract_landmarks.py               (all photos)
+       python step1_extract_landmarks.py --limit 300   (quick trial)
 """
 from __future__ import annotations
 
@@ -36,8 +30,9 @@ from common import (IMG_EXT, LM_COLS, HandDetector, Progress, cfg_path, class_na
                     set_seed, source_to_class)
 
 
-# --------------------------------------------------------------------------- dataset reading
+# ---------- reading the dataset ----------
 def index_images(images_dir: Path) -> dict[str, Path]:
+    """Map each image name to its file."""
     idx = {}
     for p in images_dir.rglob("*"):
         if p.suffix.lower() in IMG_EXT:
@@ -45,18 +40,17 @@ def index_images(images_dir: Path) -> dict[str, Path]:
     return idx
 
 
+# Folder names accepted for each split
 SPLIT_NAMES = {"train": "train", "training": "train", "val": "val", "valid": "val",
                "validation": "val", "test": "test", "testing": "test"}
 
 
 def load_records(cfg: dict):
-    """Return a list of images, each with its labelled hands.
+    """List every photo and the hands labelled in it.
 
-    Option A, folders (current plan): <images_dir>/<split>/<class>/<image>, as made by
-    split_gestures.py. The class comes from the folder name and the split you made is kept.
-    A folder-per-class layout without split folders also works; step 2 then splits it.
-    Option B, HaGRID annotations: JSON files map image_id -> {bboxes, labels, user_id},
-    bboxes as normalised [top-left x, top-left y, width, height].
+    Folder data (used here): <images_dir>/<class>/<version folder>/<image>. The
+    class comes from the folder name. A train/validation/test folder on top is kept.
+    Annotated data (HaGRID): only when annotations_dir is set. Not used in this project.
     """
     images_dir, ann_dir = cfg_path(cfg, "images_dir"), cfg_path(cfg, "annotations_dir")
     if images_dir is None or not images_dir.exists():
@@ -89,8 +83,7 @@ def load_records(cfg: dict):
             if p.suffix.lower() not in IMG_EXT:
                 continue
             rel = p.relative_to(images_dir).parts
-            # Layout: [<split>/]<class>/[<source subfolders>/]<image>. The class is the first folder
-            # (after the split folder, if any); deeper folders such as three/three_v2 are sources.
+            # Folder order: [split]/class/[version]/image
             presplit = SPLIT_NAMES.get(rel[0].lower(), "") if len(rel) > 2 else ""
             parts = rel[1:-1] if presplit else rel[:-1]
             if not parts:
@@ -99,16 +92,16 @@ def load_records(cfg: dict):
             label = parts[0].removeprefix("train_val_")
             source = "/".join(parts)
             hit = next((e for e in excluded if f"{source.lower()}/".startswith(f"{e}/")), None)
-            if hit:                      # left out on purpose in config.yaml (exclude_sources)
+            if hit:
                 excluded_counts[hit] += 1
                 continue
-            # Exact copies would land in both train and test and inflate the scores
+            # Skip exact copies, so the same photo cannot be in both train and test
             digest = hashlib.md5(p.read_bytes()).hexdigest()
             if digest in seen:
                 duplicates.append({"file": "/".join(rel), "same_as": seen[digest]})
                 continue
             seen[digest] = "/".join(rel)
-            image_id = "_".join(rel)[: -len(p.suffix)]          # unique even if two folders reuse a file name
+            image_id = "_".join(rel)[: -len(p.suffix)]
             records.append({"image_path": p, "image_id": image_id, "user_id": f"img_{image_id}",
                             "user_known": False, "presplit": presplit, "source": source,
                             "hands": [(None, label)]})
@@ -122,17 +115,16 @@ def load_records(cfg: dict):
         if duplicates:
             pd.DataFrame(duplicates).to_csv(dup_report, index=False)
         else:
-            dup_report.unlink(missing_ok=True)          # an old list would no longer be true
+            dup_report.unlink(missing_ok=True)          # remove an outdated list
     stats["images"] = len(records)
     stats["annotated_hands"] = sum(len(r["hands"]) for r in records)
     return records, dict(stats)
 
 
 def select_candidates(records, cfg, rng):
-    """Group every labelled hand by model class and by version folder (e.g. three/three_v1).
+    """Group the hands by class and version folder (e.g. three/three_v1), in random order.
 
-    Returns queues[cls][version] = shuffled list of (record index, hand index). Nothing is
-    capped here; next_candidate() decides what to process so every version gets an equal share.
+    Returns (hands to process, number available, labels not in config.yaml).
     """
     s2c = source_to_class(cfg)
     queues = {c: defaultdict(list) for c in class_names(cfg)}
@@ -155,13 +147,10 @@ def select_candidates(records, cfg, rng):
 
 
 def next_candidate(queues, found, cap):
-    """Yield (class, version, record index, hand index) in the order they should be processed.
+    """Choose the next photo so every version folder gets an equal share.
 
-    Equal share per version: within a class, the next image always comes from the version with
-    the FEWEST hands found so far that still has unused images. So with 5 versions and a cap of
-    1000, each version ends with 200 found hands. A version that runs out of images (or whose
-    images MediaPipe keeps missing) stops at what it has, and the others share the remainder
-    equally. Classes take turns, so a --limit trial run covers every class.
+    Each class always takes from the version with the fewest hands found so far,
+    until it reaches the cap or runs out of photos.
     """
     pos = defaultdict(int)
     while True:
@@ -181,8 +170,9 @@ def next_candidate(queues, found, cap):
             return
 
 
-# --------------------------------------------------------------------------- reporting
+# ---------- reports ----------
 def write_reports(cfg, rows, misses, available, unmapped, stats, elapsed):
+    """Save and print the detection rates, sample crops and summary."""
     out = report_dir(cfg, "step1")
     df = pd.DataFrame(rows)
     ms = pd.DataFrame(misses)
@@ -196,6 +186,7 @@ def write_reports(cfg, rows, misses, available, unmapped, stats, elapsed):
     per_cls = rep.groupby("label")[["attempted", "detected"]].sum()
     per_cls["rate"] = (per_cls["detected"] / per_cls["attempted"]).round(4)
 
+    # Bar chart of the detection rates
     plt = pyplot()
     rep_sorted = rep.sort_values("rate")
     fig, ax = plt.subplots(figsize=(7, 0.32 * len(rep_sorted) + 1.5))
@@ -210,6 +201,7 @@ def write_reports(cfg, rows, misses, available, unmapped, stats, elapsed):
     fig.savefig(out / "detection_rate.png", dpi=160)
     plt.close(fig)
 
+    # Sample crops of each class, to check by eye
     proc = cfg_path(cfg, "processed_dir")
     rng = random.Random(cfg["seed"])
     for cls in class_names(cfg):
@@ -239,7 +231,7 @@ def write_reports(cfg, rows, misses, available, unmapped, stats, elapsed):
     print(f"\nReports written to {out}")
 
 
-# --------------------------------------------------------------------------- main
+# ---------- main ----------
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config", default="config.yaml")
@@ -262,7 +254,7 @@ def main():
     if unmapped:
         print("Source labels not in config.yaml (ignored):", unmapped)
 
-    found = {c: Counter(dict.fromkeys(v, 0)) for c, v in available.items()}   # hands found per class and version
+    found = {c: Counter(dict.fromkeys(v, 0)) for c, v in available.items()}   # hands found so far
     proc = cfg_path(cfg, "processed_dir", mkdir=True)
     images_dir = cfg_path(cfg, "images_dir")
     detector = HandDetector.from_config(cfg, mode="image", num_hands=2)
@@ -288,6 +280,7 @@ def main():
         if img is None:
             misses.append({**base, "mp_ms": 0.0, "best_iou": None, "reason": "unreadable"})
             continue
+        # Find the hand, then save its crop and landmarks
         hand, ms, ov = detect_annotated_hand(detector, img, box, cfg)
         base["mp_ms"] = round(ms, 2)
         if hand is None:

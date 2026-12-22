@@ -1,4 +1,6 @@
-/* Sizes are in px for a 1080 x 1920 kiosk screen. App.jsx scales the whole screen to fit the browser window. */
+/* Styles for the kiosk. Sizes are in px for a 1080 x 1920 screen; App.jsx scales it to fit the window. */
+
+/* ---------- colours, sizes and font ---------- */
 :root {
   --ink: #1d1a17;
   --muted: #5f5850;
@@ -9,9 +11,10 @@
   --mustard: #ffc93c; /* selected */
   --pandan: #0f5c4c; /* gesture mode */
   --pandan-soft: #dcefe8;
-  --stage: #1f1c19; /* page around the kiosk */
-  --font: 'Atkinson Hyperlegible Next', 'Noto Sans SC', system-ui, 'Segoe UI', 'Microsoft YaHei',
-    Roboto, sans-serif;
+  --stage: #1f1c19; /* background around the kiosk */
+  --font:
+    'Atkinson Hyperlegible Next', 'Noto Sans SC', system-ui, 'Segoe UI', 'Microsoft YaHei', Roboto,
+    sans-serif;
 }
 
 * {
@@ -23,8 +26,7 @@ body {
   font-family: var(--font);
 }
 
-/* the kiosk screen sits in the middle of the window as a device screen: a dark bezel with space
-   all round (the margin is MARGIN in App.jsx) */
+/* the kiosk in the middle of the window, with a dark frame */
 .stage {
   height: 100vh;
   display: grid;
@@ -246,7 +248,7 @@ body {
   background: var(--pandan-soft);
   color: var(--pandan);
 }
-/* number badges and highlight, only while gestures are on */
+/* number badges, shown only while gestures are on */
 .num {
   display: none;
 }
@@ -315,7 +317,7 @@ body {
 .welcome h1 {
   font-size: 140px;
 }
-/* the two ways to order, each with its line in the other two languages below */
+/* the two ways to order */
 .welcome-choices {
   width: 100%;
   max-width: 820px;
@@ -341,7 +343,7 @@ body {
   vertical-align: -5px;
 }
 
-/* a line in all three languages: English first, Bahasa Melayu and Chinese smaller below */
+/* one text in all three languages: English large, the others smaller below */
 .tri {
   display: flex;
   flex-direction: column;
@@ -378,8 +380,7 @@ body {
 .guide-tri {
   gap: 22px;
 }
-/* the guide has five rows plus a button above the bottom bar, so its title is a little smaller and
-   stays on one line in every language ("Cara guna isyarat tangan") */
+/* smaller title, so the whole guide fits on one screen */
 .kiosk .guide-screen h1 {
   font-size: 68px;
 }
@@ -394,15 +395,14 @@ body {
   font-size: 28px;
 }
 .guide-tri .lead .tri-other {
-  font-size: 1em; /* the same size as the English line */
+  font-size: 1em; /* same size as the English line */
   font-weight: 400;
 }
-/* The sentence in all three languages, one line each. English is the longest (926 of the 968 px at
-   31px), so all three take that size: the same size, and none wraps. */
+/* small enough that each language stays on one line */
 .guide-tri .lead.tri {
   font-size: 31px;
 }
-/* the first guide has two extra lines per sign, so its rows and buttons are a little tighter */
+/* tighter rows when the guide shows all three languages */
 .guide-tri .guide {
   gap: 14px;
 }
@@ -416,26 +416,12 @@ body {
   padding: 0 28px;
   font-size: 34px;
 }
-.welcome-cta {
-  padding: 36px 72px;
-  border-radius: 999px;
-  background: var(--tomato);
-  color: #fff;
-  font-size: 52px;
-  font-weight: 800;
-  animation: pulse 2.2s ease-in-out infinite;
-}
 .note {
   display: flex;
   align-items: center;
   gap: 14px;
   font-size: 30px;
   color: var(--muted);
-}
-@keyframes pulse {
-  50% {
-    transform: scale(1.04);
-  }
 }
 .badge-icon {
   width: 240px;
@@ -487,7 +473,7 @@ body {
   color: var(--ink);
   font-size: 46px;
 }
-/* the number badges as they appear on the boxes */
+/* example number badges */
 .guide-nums {
   margin-left: auto;
   display: flex;
@@ -616,7 +602,7 @@ body {
   width: 300px;
   height: 300px;
 }
-/* fist: numbers move to the category rail */
+/* category numbers, active after a fist */
 .btn.cat .num {
   top: 4px;
   left: 4px;
@@ -824,7 +810,7 @@ output {
 }
 
 /* ---------- gesture feedback ---------- */
-/* bottom dock: camera view + gesture hints */
+/* bottom bar: camera view and gesture hints */
 .dock {
   flex: none;
   height: 242px;
@@ -866,7 +852,7 @@ output {
   color: var(--pandan);
   text-wrap: balance;
 }
-/* not used on this screen: faint picture, name still readable, no action text */
+/* gestures not used on this screen are faded */
 .hint.unused .hint-icon {
   opacity: 0.4;
 }
@@ -874,7 +860,7 @@ output {
 .cam-preview {
   position: relative;
   flex: none;
-  width: 296px; /* 4:3, the camera picture's shape, so the view shows all the camera sees */
+  width: 296px; /* 4:3, same shape as the camera picture */
   height: 222px;
   overflow: hidden;
   border-radius: 18px;
@@ -892,8 +878,7 @@ output {
   object-fit: cover;
   transform: scaleX(-1);
 }
-/* Where to sign. Recognition uses the whole camera picture; the box only keeps the hand clear of the
-   edges, where a hand that runs off the picture is read less often (about 83% against 94% in the middle). */
+/* box showing where to hold the hand; signs near the edges are read less well */
 .frame-guide {
   position: absolute;
   inset: 17% 6% 21%;
@@ -944,7 +929,7 @@ output {
 .cam-preview.seen .cam-status {
   background: var(--pandan);
 }
-/* hand in the box, but the sign is not one the kiosk can read */
+/* hand seen, but the sign is not clear */
 .cam-preview.seen .cam-status.unclear {
   background: rgba(110, 70, 0, 0.85);
 }
@@ -1061,7 +1046,6 @@ output {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .welcome-cta,
   .grid {
     animation: none;
   }
@@ -1093,15 +1077,6 @@ output {
   font-size: 30px;
   font-weight: 400;
   color: var(--muted);
-}
-.btn.link {
-  min-height: 96px;
-  border: 0;
-  background: none;
-  color: var(--muted);
-  font-size: 32px;
-  text-decoration: underline;
-  text-underline-offset: 8px;
 }
 
 /* ---------- cancel order box ---------- */

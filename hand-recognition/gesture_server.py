@@ -1,40 +1,28 @@
-"""Real-time gesture pipeline for the Tiewlicious kiosk (Section 3.2, Figure 2; Table 6).
+"""Live gesture server: reads the camera and tells the kiosk which gesture it sees.
 
-  RGB camera -> MediaPipe -> crop + landmarks -> CNN features -> tree classifier
-  (random forest or single Decision Tree, chosen by `classifier` in config.yaml)
-  -> gesture message -> React kiosk (useGestures.js: hold timers, number highlight,
-     shared action mapping, inactivity timer, screens)
+camera -> MediaPipe -> hand crop -> CNN -> tree classifier -> kiosk
 
-The React kiosk owns the session: consent, gesture guide, the inactivity timer,
-the Activate Gesture button and the mapping from gesture to kiosk action. This
-server only recognises hands and controls the camera.
+The kiosk (useGestures.js) decides what each gesture does. This server only
+recognises hands and turns the camera on and off.
 
-Camera control (Sections 3.2 and 3.6)
-  The camera starts OFF. It opens only when the kiosk sends
-      {"type": "camera", "on": true}     after consent or Activate Gesture
-  and it is released on
-      {"type": "camera", "on": false}    at the inactivity timeout, cancel or end of order
-  It is also released if the kiosk page closes or crashes while it is on.
-  The server answers with the same message so the kiosk shows the real state.
-  Frames stay in memory and are never saved.
+Privacy: the camera starts OFF. It turns on when the kiosk asks for it, and off
+when the kiosk asks, closes or crashes. Frames are not saved, unless you use
+--snap for testing.
 
-Messages to the kiosk (the contract in useGestures.js)
+Messages from the kiosk
+  {"type": "camera", "on": true}      turn the camera on (or false for off)
+
+Messages to the kiosk
+  {"type": "camera", "on": true}      the camera's real state
   {"type": "frame", "hands": [{"label": "three", "confidence": 0.93, "box": [x, y, w, h]}]}
-  {"type": "frame", "hands": []}                         no hand in view
-  {"type": "preview", "jpeg": "<base64 JPEG, about 320 x 240>"}   camera picture for the bottom dock
-  Labels: thumbs_up, thumbs_down, fist, open_palm, one, peace, three, four, no_gesture.
-  box is the hand's position in the camera picture, each value from 0 to 1, not mirrored
-  (the kiosk mirrors the picture itself).
+                                      the gesture; "hands" is empty when no hand is seen
+  {"type": "preview", "jpeg": "..."}  small camera picture for the screen
 
-Run:   python gesture_server.py                         normal use with the kiosk
-       python gesture_server.py --camera-on --preview   test without the kiosk, with a preview window
-       python gesture_server.py --camera-on --preview --mediapipe-only
-                                                        MediaPipe alone, before any model is trained
-                                                        (Section 3.5 stage 1 tested on its own)
-       python gesture_server.py --log reports/live_latency.csv   also save per-frame timings (Table 9)
-       python gesture_server.py --camera-on --preview --log reports/live_debug.csv --snap reports/live_debug
-                                                                 why a gesture fails: per-frame reading and
-                                                                 a hand photo every 0.5 s (hand only, kept local)
+Run:   python gesture_server.py                          with the kiosk
+       python gesture_server.py --camera-on --preview    without the kiosk, in a test window
+Add    --mediapipe-only                                  hand detection only, no trained model needed
+       --log reports/live.csv                            save the reading and timing of every frame
+       --snap reports/live_photos                        save a hand photo every 0.5 s
 """
 from __future__ import annotations
 
@@ -52,14 +40,14 @@ import cv2
 import numpy as np
 
 from common import (HAND_CONNECTIONS, GesturePredictor, HandDetector, enhance_low_light, finger_states, kiosk_label,
-                    load_config, thumb_reach,
-                    make_hand_sample)
+                    load_config, make_hand_sample, thumb_reach)
 
 
 class Smoother:
-    """Majority vote over the last few frames. The kiosk resets a 0.5 s number hold
-    or a 1 s thumbs hold when a frame is missing or different, so one misread frame
-    would otherwise restart the hold (Table 9: weak detections rejected)."""
+    """Majority vote over the last few frames.
+
+    One misread frame would restart the kiosk's hold timer, so the vote hides it.
+    """
 
     def __init__(self, n: int):
         self.buf = deque(maxlen=n)
@@ -76,8 +64,8 @@ class Smoother:
 
 
 def hand_box(landmarks: np.ndarray, w: int, h: int) -> list[float]:
-    """[x, y, width, height] of the hand in the camera picture, 0 to 1, with a small margin."""
-    x0, y0 = (float(v) for v in landmarks[:, :2].min(0))   # plain floats so the message can be sent as JSON
+    """Position of the hand in the picture: [x, y, width, height], each 0 to 1."""
+    x0, y0 = (float(v) for v in landmarks[:, :2].min(0))   # plain floats, needed for JSON
     x1, y1 = (float(v) for v in landmarks[:, :2].max(0))
     m = 0.15 * max(x1 - x0, y1 - y0)
     x0, y0 = max(0.0, x0 - m), max(0.0, y0 - m)
@@ -86,10 +74,11 @@ def hand_box(landmarks: np.ndarray, w: int, h: int) -> list[float]:
 
 
 class Pipeline:
+    """Everything that happens to one camera frame."""
     def __init__(self, cfg, detector=None, predictor=None, mediapipe_only=False):
         self.cfg = cfg
         self.mediapipe_only = mediapipe_only
-        self.detector = detector or HandDetector.from_config(cfg, mode="video", num_hands=1)  # single user (Section 1.5)
+        self.detector = detector or HandDetector.from_config(cfg, mode="video", num_hands=1)  # one customer
         self.predictor = None if mediapipe_only else (predictor or GesturePredictor(cfg))
         self.smooth = Smoother(cfg["server"]["smoothing_frames"])
 
@@ -97,10 +86,10 @@ class Pipeline:
         self.smooth.reset()
 
     def process(self, frame_bgr, ts_ms: int):
-        """Returns (frame message, info) for one camera frame."""
+        """Read one frame. Returns (message for the kiosk, details for the log and preview)."""
         h, w = frame_bgr.shape[:2]
         t0 = time.perf_counter()
-        frame_bgr, dark = enhance_low_light(frame_bgr, self.cfg)     # dim room: denoise and brighten first
+        frame_bgr, dark = enhance_low_light(frame_bgr, self.cfg)
         hands = self.detector.detect(frame_bgr, timestamp_ms=ts_ms)
         info = {"mp_ms": (time.perf_counter() - t0) * 1e3, "cnn_ms": 0.0, "tree_ms": 0.0, "low_light": dark,
                 "hand": False, "label": None, "conf": 0.0, "landmarks": None, "crop": None}
@@ -117,24 +106,25 @@ class Pipeline:
         crop, lmc = make_hand_sample(frame_bgr, hand.landmarks, self.cfg)
         info.update(hand=True, landmarks=hand.landmarks, crop=crop)
         if self.mediapipe_only:
-            # Stage 1 check: the kiosk shows "Hand seen" and the box; "hand" is not a gesture label, so nothing fires
+            # "hand" is not a gesture, so the kiosk shows the box but does nothing
             info["conf"] = hand.score
             return done([{"label": "hand", "confidence": round(hand.score, 3), "box": box}])
+        # raw: the answer for this frame; label: the answer after the vote
         raw, conf, full, tm = self.predictor.predict_sample(crop, lmc)
         label, sconf = self.smooth(raw, conf)
-        first, second = np.argsort(full)[::-1][:2]                      # the model's top two, before the checks
+        first, second = np.argsort(full)[::-1][:2]                      # the model's top two guesses
         labels = self.predictor.labels
-        info.update(label=label, raw_label=raw, conf=sconf, **tm,      # raw: this frame alone, before the vote
+        info.update(label=label, raw_label=raw, conf=sconf, **tm,
                     model_1=labels[first], model_1_p=float(full[first]),
                     model_2=labels[second], model_2_p=float(full[second]),
                     thumb_reach=round(thumb_reach(lmc), 2), lm=json.dumps(np.round(lmc[:, :2].astype(float), 1).tolist()))
-        if self.cfg.get("finger_check"):                                # index to little: 1 open, 0 folded, ? unclear
+        if self.cfg.get("finger_check"):
             info["fingers"] = finger_states(lmc, self.cfg["finger_check"])[0]
         return done([{"label": kiosk_label(self.cfg, label), "confidence": round(sconf, 3), "box": box}])
 
 
 def preview_message(frame_bgr, width: int) -> dict:
-    """Small JPEG of the camera picture for the kiosk's bottom dock. Sent over localhost only, never saved."""
+    """Small camera picture for the kiosk screen."""
     h, w = frame_bgr.shape[:2]
     small = cv2.resize(frame_bgr, (width, int(round(h * width / w))), interpolation=cv2.INTER_AREA)
     ok, buf = cv2.imencode(".jpg", small, [cv2.IMWRITE_JPEG_QUALITY, 70])
@@ -142,9 +132,10 @@ def preview_message(frame_bgr, width: int) -> dict:
 
 
 class KioskLink:
-    """WebSocket server the React kiosk connects to (Table 6: React talks to the
-    Python backend through one simple API layer). Runs on its own thread so the
-    camera loop is never blocked."""
+    """The WebSocket connection to the kiosk.
+
+    Runs on its own thread, so it never slows down the camera.
+    """
 
     def __init__(self, host: str, port: int, camera_on: bool):
         self.host, self.port = host, port
@@ -160,7 +151,7 @@ class KioskLink:
     def _run(self):
         try:
             from websockets.asyncio.server import serve
-        except ImportError:  # websockets < 13
+        except ImportError:  # older websockets versions
             from websockets import serve
 
         async def handler(ws, *_):
@@ -179,8 +170,7 @@ class KioskLink:
             finally:
                 self.clients.discard(ws)
                 if not self.clients:
-                    # Kiosk closed or crashed without sending "off". The camera must not keep
-                    # running with nobody in a consented session (Sections 3.2 and 3.6).
+                    # The kiosk closed or crashed, so turn the camera off
                     self.camera_wanted = False
 
         async def main():
@@ -197,6 +187,7 @@ class KioskLink:
             self.ready.set()
 
     def send(self, msg: dict):
+        """Send one message to the kiosk."""
         if self.loop is None or not self.clients or msg is None:
             return
         data = json.dumps(msg)
@@ -212,8 +203,8 @@ class KioskLink:
 
 
 def draw_preview(frame, info):
-    """Developer window only. Customers see the camera picture inside the React kiosk."""
-    view = cv2.flip(frame, 1)  # mirror, like a selfie camera, so it matches the kiosk dock
+    """Test window for developers: hand skeleton, gesture, speed and the crop the CNN sees."""
+    view = cv2.flip(frame, 1)  # mirror, like a selfie camera
     w = view.shape[1]
     if info["landmarks"] is not None:
         pts = info["landmarks"][:, :2].astype(int)
@@ -229,7 +220,7 @@ def draw_preview(frame, info):
     cv2.putText(view, text, (12, 32), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (255, 255, 255), 2, cv2.LINE_AA)
     cv2.putText(view, f"{info['total_ms']:.0f} ms per frame", (12, 60), cv2.FONT_HERSHEY_SIMPLEX, 0.5,
                 (220, 220, 220), 1, cv2.LINE_AA)
-    if info.get("crop") is not None:  # the 128 px masked crop the CNN receives
+    if info.get("crop") is not None:
         h = view.shape[0]
         view[h - 138:h - 10, w - 138:w - 10] = cv2.resize(info["crop"], (128, 128))
     return view
@@ -254,10 +245,12 @@ def main():
     log_f = log_w = None
     if args.log:
         log_f = open(args.log, "w", newline="")
-        # label: what the kiosk is sent (after the 5-frame vote); raw: this frame; model_1/2: the model's top two
-        # before the checks; rejected: why a frame became no_gesture; distance vs limit: the "none of these" check;
-        # fingers: index to little, 1 open, 0 folded, ? unclear; thumb_reach: palm (>= 1.2) or four;
-        # landmarks: the hand's 21 points in the crop, so the rules can be replayed on this hand later
+        # label: sent to the kiosk, after the vote   raw: this frame only
+        # model_1, model_2: the model's top two guesses, before the checks
+        # rejected: why the frame became no_gesture
+        # distance, limit: the "unlike training" check
+        # fingers: index to little, 1 open, 0 folded, ? unclear
+        # thumb_reach: decides palm or four
         log_w = csv.DictWriter(log_f, ["frame", "hand", "label", "conf", "raw", "model_1", "model_1_p", "model_2",
                                        "model_2_p", "rejected", "distance", "limit", "fingers", "thumb_reach",
                                        "low_light", "mp_ms", "cnn_ms", "tree_ms", "total_ms", "landmarks"])
@@ -273,6 +266,7 @@ def main():
     frame_gap, preview_gap = 1.0 / s["send_fps"], 1.0 / s["preview_fps"]
     try:
         while True:
+            # Turn the camera on or off when the kiosk asks
             if link.camera_wanted and cap is None:
                 cap = cv2.VideoCapture(s["camera_index"])
                 if not cap.isOpened():
@@ -295,11 +289,14 @@ def main():
                 time.sleep(0.05)
                 continue
 
+            # Read one frame and recognise the gesture
             ok, frame = cap.read()
             if not ok:
                 continue
             n += 1
             msg, info = pipe.process(frame, int((time.monotonic() - t_origin) * 1000))
+
+            # Send the gesture and the camera picture, each at its own rate
             now = time.perf_counter()
             if now - last_frame >= frame_gap:
                 link.send(msg)
@@ -307,6 +304,8 @@ def main():
             if now - last_preview >= preview_gap and link.clients:
                 link.send(preview_message(frame, s["preview_width"]))
                 last_preview = now
+
+            # Optional: log, hand photos and test window
             if log_w:
                 log_w.writerow({"frame": n, "hand": info["hand"], "label": info["label"], "conf": round(info["conf"], 3),
                                 "raw": info.get("raw_label", ""), "rejected": info.get("rejected", ""),
