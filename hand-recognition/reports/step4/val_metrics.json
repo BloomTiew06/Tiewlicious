@@ -1,0 +1,20 @@
+{
+  "hybrid_val": {
+    "accuracy": 0.9932203389830508,
+    "precision_macro": 0.9935562628593657,
+    "recall_macro": 0.9934177215189873,
+    "f1_macro": 0.9934457017432006
+  },
+  "cnn_softmax_val": {
+    "accuracy": 0.997457627118644,
+    "precision_macro": 0.9975274485883583,
+    "recall_macro": 0.9975421940928271,
+    "f1_macro": 0.997521151467115
+  },
+  "forest_val": {
+    "accuracy": 0.9966101694915255,
+    "precision_macro": 0.9967105263157895,
+    "recall_macro": 0.9967088607594936,
+    "f1_macro": 0.9966849192014755
+  }
+}

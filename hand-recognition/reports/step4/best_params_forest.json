@@ -1,0 +1,13 @@
+{
+  "best_params": {
+    "max_depth": null,
+    "max_features": "sqrt",
+    "min_samples_leaf": 5,
+    "n_estimators": 25
+  },
+  "cv_mean": 0.9968749160677055,
+  "cv_std": 0.0009160873358517486,
+  "trees": 25,
+  "mean_tree_depth": 7.28,
+  "config_hash": "c46bd16dc2"
+}

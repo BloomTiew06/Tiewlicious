@@ -1,0 +1,32 @@
+{
+  "created": "2026-12-20T21:38:08",
+  "config_hash": "b6142e2681",
+  "seconds": 300.3,
+  "frames": 6587,
+  "frames_with_hand": 1214,
+  "frames_accepted_by_kiosk": 188,
+  "accepted_frame_rate_of_hand_frames": 0.15485996705107083,
+  "false_actions": 4,
+  "false_actions_per_minute": 0.79921144470796,
+  "false_actions_by_token": {
+    "open_palm": 1,
+    "fist": 2,
+    "n3": 1
+  },
+  "labels_sent": {
+    "no_gesture": 1026,
+    "open_palm": 31,
+    "fist": 77,
+    "four": 1,
+    "three": 64,
+    "one": 9,
+    "thumbs_up": 6
+  },
+  "kiosk_rules": {
+    "MIN_CONFIDENCE": 0.8,
+    "HOLD_MS": 800,
+    "FRAME_GAP_MS": 250,
+    "SAME_AGAIN_MS": 1600,
+    "REPEAT_MS": 1600
+  }
+}

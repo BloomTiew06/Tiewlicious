@@ -1,4 +1,8 @@
-data/gestures/*/
-data/processed/
+data/
 models/*.task
-reports/
+
+# Reports: keep the results, leave out photos and camera logs
+reports/*
+!reports/step*/
+!reports/false_trigger/
+reports/step1/contact_*.jpg

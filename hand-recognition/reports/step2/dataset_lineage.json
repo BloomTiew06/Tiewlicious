@@ -1,0 +1,301 @@
+{
+  "created": "2026-11-25T17:32:47",
+  "config_hash": "c4eb36ab54",
+  "source": {
+    "images_dir": "data/gestures",
+    "annotations_dir": null,
+    "datasets": [
+      "Kaggle: <dataset name>, <link>, licence <...>  (fist_v1, one_v1, ...)",
+      "Own webcam photos, taken by the author, Nov 2026  (thumbs_up)"
+    ]
+  },
+  "class_mapping": {
+    "thumbs_up": [
+      "thumbs_up"
+    ],
+    "thumbs_down": [
+      "thumbs_down",
+      "down"
+    ],
+    "fist": [
+      "fist"
+    ],
+    "palm": [
+      "palm"
+    ],
+    "one": [
+      "one"
+    ],
+    "two": [
+      "two"
+    ],
+    "three": [
+      "three"
+    ],
+    "four": [
+      "four"
+    ]
+  },
+  "substitution_notes": {
+    "thumbs_up": "Thumb raised, other fingers closed.",
+    "thumbs_down": "Thumb pointing down, other fingers closed.",
+    "fist": "Closed fist.",
+    "palm": "Open palm, fingers spread. Sent to the kiosk as open_palm.",
+    "one": "Index finger raised (number 1).",
+    "two": "Index and middle finger raised (number 2). Sent to the kiosk as peace.",
+    "three": "Number 3: three fingers raised, plus three_v5 where the thumb and index finger touch and the other three fingers are raised.",
+    "four": "Four fingers raised (number 4). four_v3 removed during data cleaning: 50x50 px near-identical frames from one dim room."
+  },
+  "preprocessing": {
+    "img_size": 128,
+    "crop_margin": 0.2,
+    "background_mask": true,
+    "colour_free": true,
+    "hand_width": 0.18,
+    "upright": true,
+    "landmark_depth": false
+  },
+  "mediapipe": {
+    "min_detection_confidence": 0.5,
+    "min_presence_confidence": 0.5,
+    "min_tracking_confidence": 0.5,
+    "detect_context": [
+      2.0,
+      3.0
+    ],
+    "whole_image_pads": [
+      0.25,
+      0.6,
+      1.0
+    ],
+    "dark_retry_gamma": 0.6,
+    "low_light": {
+      "max_brightness": 80,
+      "median_blur": 5,
+      "target_brightness": 0.45
+    },
+    "detect_size": 256,
+    "min_iou": 0.3
+  },
+  "split_method": "Per-version grouped split: each version folder is split on its own into blocks of 25 consecutive files (smaller blocks for three/three_v4, two/two_v3, so they can still be split three ways). Blocks are dealt out to train, validation and test in the target proportions, with at least one block of every version in each split. The same people can appear in train and test, so the test score is optimistic for new users; the live user test covers that",
+  "split_fractions": {
+    "train": 0.707,
+    "val": 0.147,
+    "test": 0.146
+  },
+  "users_per_split": {
+    "train": 238,
+    "val": 50,
+    "test": 51
+  },
+  "user_overlap": {
+    "train&val": 0,
+    "train&test": 0,
+    "val&test": 0
+  },
+  "counts": {
+    "thumbs_up": {
+      "train": 700,
+      "val": 150,
+      "test": 150,
+      "total": 1000
+    },
+    "thumbs_down": {
+      "train": 700,
+      "val": 158,
+      "test": 142,
+      "total": 1000
+    },
+    "fist": {
+      "train": 700,
+      "val": 150,
+      "test": 150,
+      "total": 1000
+    },
+    "palm": {
+      "train": 699,
+      "val": 150,
+      "test": 151,
+      "total": 1000
+    },
+    "one": {
+      "train": 700,
+      "val": 150,
+      "test": 150,
+      "total": 1000
+    },
+    "two": {
+      "train": 693,
+      "val": 154,
+      "test": 153,
+      "total": 1000
+    },
+    "three": {
+      "train": 764,
+      "val": 118,
+      "test": 118,
+      "total": 1000
+    },
+    "four": {
+      "train": 697,
+      "val": 150,
+      "test": 153,
+      "total": 1000
+    }
+  },
+  "source_label_counts": [
+    {
+      "label": "fist",
+      "source_label": "fist",
+      "n": 1000
+    },
+    {
+      "label": "four",
+      "source_label": "four",
+      "n": 1000
+    },
+    {
+      "label": "one",
+      "source_label": "one",
+      "n": 1000
+    },
+    {
+      "label": "palm",
+      "source_label": "palm",
+      "n": 1000
+    },
+    {
+      "label": "three",
+      "source_label": "three",
+      "n": 1000
+    },
+    {
+      "label": "thumbs_down",
+      "source_label": "thumbs_down",
+      "n": 1000
+    },
+    {
+      "label": "thumbs_up",
+      "source_label": "thumbs_up",
+      "n": 1000
+    },
+    {
+      "label": "two",
+      "source_label": "two",
+      "n": 1000
+    }
+  ],
+  "version_counts": {
+    "fist/fist_v1": {
+      "train": 234,
+      "val": 50,
+      "test": 50
+    },
+    "fist/fist_v2": {
+      "train": 233,
+      "val": 50,
+      "test": 50
+    },
+    "fist/fist_v3": {
+      "train": 233,
+      "val": 50,
+      "test": 50
+    },
+    "four/four_v1": {
+      "train": 347,
+      "val": 75,
+      "test": 75
+    },
+    "four/four_v2": {
+      "train": 350,
+      "val": 75,
+      "test": 78
+    },
+    "one/one_v1": {
+      "train": 350,
+      "val": 75,
+      "test": 75
+    },
+    "one/one_v2": {
+      "train": 350,
+      "val": 75,
+      "test": 75
+    },
+    "palm/palm_v1": {
+      "train": 375,
+      "val": 75,
+      "test": 76
+    },
+    "palm/palm_v2": {
+      "train": 324,
+      "val": 75,
+      "test": 75
+    },
+    "three/three_v1": {
+      "train": 175,
+      "val": 25,
+      "test": 33
+    },
+    "three/three_v2": {
+      "train": 175,
+      "val": 33,
+      "test": 25
+    },
+    "three/three_v3": {
+      "train": 182,
+      "val": 25,
+      "test": 25
+    },
+    "three/three_v4": {
+      "train": 50,
+      "val": 10,
+      "test": 10
+    },
+    "three/three_v5": {
+      "train": 182,
+      "val": 25,
+      "test": 25
+    },
+    "thumbs_down/thumbs_down_v1": {
+      "train": 500,
+      "val": 108,
+      "test": 100
+    },
+    "thumbs_down/thumbs_down_v2": {
+      "train": 200,
+      "val": 50,
+      "test": 42
+    },
+    "thumbs_up/thumbs_up_v1": {
+      "train": 461,
+      "val": 100,
+      "test": 100
+    },
+    "thumbs_up/thumbs_up_v2": {
+      "train": 239,
+      "val": 50,
+      "test": 50
+    },
+    "two/two_v1": {
+      "train": 224,
+      "val": 50,
+      "test": 50
+    },
+    "two/two_v2": {
+      "train": 224,
+      "val": 50,
+      "test": 50
+    },
+    "two/two_v3": {
+      "train": 20,
+      "val": 4,
+      "test": 4
+    },
+    "two/two_v4": {
+      "train": 225,
+      "val": 50,
+      "test": 49
+    }
+  },
+  "versions_missing_a_split": {}
+}

@@ -74,7 +74,7 @@ py -3.12 -m venv hand-recognition\.venv
 .\hand-recognition\.venv\Scripts\python.exe -m pip install -r hand-recognition\requirements.txt
 ```
 
-This can take several minutes, because TensorFlow is large. `requirements-lock.txt` holds the exact package versions the model was saved with. `requirements.txt` lists the same packages with looser versions; use it only if the exact ones will not install, as a different scikit-learn version may not load the model correctly.
+This can take several minutes, because TensorFlow is large. Keep scikit-learn at 1.9.1, the version set in `requirements.txt`, because the Random Forest was saved with it and another version may not load it correctly. The CNN was saved with Keras 3.15.1.
 
 ### 3. Start the kiosk
 
@@ -264,11 +264,16 @@ Tiewlicious/
     ├── step5_evaluate.py
     ├── false_trigger_test.py    Counts false actions from hands that are not making a sign
     ├── gesture_server.py        Runs the trained model on the camera for the kiosk
-    ├── requirements-lock.txt    Exact package versions, for running the included model
-    ├── requirements.txt         The same packages with looser versions
+    ├── requirements.txt         Python packages
     ├── data/                    Gesture photos and processed crops (not in Git)
-    ├── models/                  Trained model used by the live kiosk (included)
-    └── reports/                 Results of every step (made when the steps run, not in Git)
+    ├── models/                  Trained models (included)
+    └── reports/                 Results behind the numbers in this README
+        ├── step1/               Hand detection rates (sheets of hand photos not in Git)
+        ├── step2/               Dataset sources, counts and split
+        ├── step3/               CNN training curves and validation check
+        ├── step4/               Tree tuning, tree rules and validation scores
+        ├── step5/               Final test results
+        └── false_trigger/       False trigger test results
 ```
 
 ## Running options
@@ -280,7 +285,7 @@ Tiewlicious/
 | `.\start_kiosk.bat --touch-only` | Screens only, no camera or recogniser |
 | `.\start_kiosk.bat --browser` | An Edge or Chrome window instead of the app window |
 | `.\start_kiosk.bat --port 8081` | Serve the screens on another port |
-| `.\start_kiosk.bat --log reports/live_debug.csv` | Also save a per-frame record in `hand-recognition/reports`. Create that folder first if it does not exist |
+| `.\start_kiosk.bat --log reports/live_debug.csv` | Also save a per-frame record in `hand-recognition/reports` (stays on your computer, not in Git) |
 
 Any option the launcher does not know is passed on to `gesture_server.py`. The recogniser runs on `ws://localhost:8765` and the screens on `http://localhost:8080`; the screens are rebuilt whenever something in `gesture-kiosk/src` has changed.
 
@@ -295,8 +300,8 @@ These are in `hand-recognition/models/`:
 | `random_forest.joblib` | Yes, included | step 4 | The live classifier |
 | `rejection.npz` | Yes, included | step 4 | The "unlike any training hand" check |
 | `hand_landmarker.task` | Yes, downloads on the first start | Google | MediaPipe hand model |
-| `cnn.keras` | No, not included | step 3 | The full CNN with its softmax layer |
-| `decision_tree.joblib` | No, not included | step 4 | Single tree, for comparison |
+| `cnn.keras` | No, but included | step 3 | The full CNN with its softmax layer |
+| `decision_tree.joblib` | No, but included | step 4 | Single tree, for comparison (or live, with `classifier: decision_tree`) |
 
 ### Development mode
 
@@ -324,7 +329,7 @@ npm.cmd run dev          # http://localhost:5173
 
 ## Training the gesture model
 
-You only need this section to retrain or change the model. The photos are not in this repository, because they come from several sources with different licences and include the author's own photos. To retrain, download the source datasets (see [Acknowledgements](#acknowledgements)) or use your own photos. Retraining replaces the included model files, so keep a copy of them.
+You only need this section to retrain or change the model. The photos are not in this repository, because they come from several sources with different licences and include the author's own photos. To retrain, download the source datasets (see [Acknowledgements](#acknowledgements)) or use your own photos. The sources, counts and split of the photos that were used are recorded in [`dataset_lineage.md`](hand-recognition/reports/step2/dataset_lineage.md). Retraining replaces the included model files and reports, so keep a copy of them.
 
 All scripts read `hand-recognition/config.yaml` and run from the `hand-recognition` folder with `.venv` active:
 
@@ -365,7 +370,7 @@ Class folder names must match `classes` in `config.yaml`. Step 1 takes an equal 
 | 2 | `python step2_split_dataset.py` | Splits each version folder 70 / 15 / 15 in blocks of 25 files, so near-identical frames never sit in both train and test | Counts per class and split look right |
 | 3 | `python step3_train_cnn.py` (`--epochs 3` for a trial) | Trains the CNN and tests its features on their own | Validation F1 of 0.85 or more |
 | 4 | `python step4_train_decision_tree.py` | Tunes the Decision Tree and Random Forest by 5-fold cross-validation; builds the "unlike training" check | Forest at or above the CNN's own softmax layer |
-| 5 | `python step5_evaluate.py` (run once, at the end) | Test accuracy, precision, recall, F1, confusion matrices, the 0.8 rule, time per stage, normal / dim / bright light | Results in `reports/step5/summary.md` |
+| 5 | `python step5_evaluate.py` (run once, at the end) | Test accuracy, precision, recall, F1, confusion matrices, the 0.8 rule, time per stage, normal / dim / bright light | Results in [`reports/step5/summary.md`](hand-recognition/reports/step5/summary.md) |
 | 6 | `python false_trigger_test.py --live --seconds 300 --preview` | Moves relaxed hands in front of the camera and counts every action the kiosk would have fired | False triggers 5% or less; rerun step 5 so its summary quotes the result |
 
 If step 4 shows two gestures badly confused, merge or drop one in `config.yaml` and rerun from step 1, before step 5.
@@ -419,6 +424,21 @@ Nine participants from the general public (classmates and friends of the author)
 | Tasks completed without help | 80% per task | 3 of 5 tasks | Partly met |
 | SUS score | 68 or more | 76.1 | Met |
 
+### Where the evidence is
+
+The scripts wrote these files, and they are in `hand-recognition/reports/`:
+
+| Folder | What it shows | Start with |
+|---|---|---|
+| `step1/` | How often MediaPipe found the hand, per gesture and version folder | [`detection_report.csv`](hand-recognition/reports/step1/detection_report.csv) |
+| `step2/` | Dataset sources, licences, class counts and the train / validation / test split | [`dataset_lineage.md`](hand-recognition/reports/step2/dataset_lineage.md) |
+| `step3/` | CNN structure, training curves and validation check | [`training_curves.png`](hand-recognition/reports/step3/training_curves.png) |
+| `step4/` | Cross-validation results, chosen settings, readable tree rules and validation scores | [`val_metrics.json`](hand-recognition/reports/step4/val_metrics.json) |
+| `step5/` | Test scores, confusion matrices, version folder accuracy and the lighting test | [`summary.md`](hand-recognition/reports/step5/summary.md) |
+| `false_trigger/` | The 300 s live test, with every unintended action | [`live_summary.json`](hand-recognition/reports/false_trigger/live_summary.json) |
+
+Three things are kept out of the repository on purpose: sheets of sample hand photos from step 1, live camera logs and hand snapshots (`--log`, `--snap`), and the individual user test responses. The live speed figures come from one of those logs.
+
 ## Key design decisions
 
 | Decision | Why |
@@ -452,6 +472,7 @@ Nine participants from the general public (classmates and friends of the author)
 - It is released at the inactivity timeout, on cancel, at the end of the order, and if the kiosk window closes or crashes.
 - Frames are processed in memory only. The preview picture goes to the kiosk on the same computer and is never saved; the camera view is marked "Not recorded".
 - `--log` writes numbers and labels, not images. Only `--snap`, a debugging option, saves pictures of the hand; never use it with participants unless they agree.
+- The repository holds no gesture photos, camera logs or individual user test responses, only code, trained models and summary results.
 
 ## Known limitations
 

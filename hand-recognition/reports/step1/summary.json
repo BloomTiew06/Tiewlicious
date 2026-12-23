@@ -1,0 +1,106 @@
+{
+  "config_hash": "c4eb36ab54",
+  "dataset": {
+    "mode": "folders",
+    "presplit_none": 12455,
+    "exact_duplicates_skipped": 0,
+    "excluded_by_config": {},
+    "images": 12455,
+    "annotated_hands": 12455,
+    "hands_per_version": {
+      "thumbs_up": {
+        "thumbs_up/thumbs_up_v1": 661,
+        "thumbs_up/thumbs_up_v2": 339
+      },
+      "thumbs_down": {
+        "thumbs_down/thumbs_down_v1": 708,
+        "thumbs_down/thumbs_down_v2": 292
+      },
+      "fist": {
+        "fist/fist_v1": 334,
+        "fist/fist_v2": 333,
+        "fist/fist_v3": 333
+      },
+      "palm": {
+        "palm/palm_v1": 526,
+        "palm/palm_v2": 474
+      },
+      "one": {
+        "one/one_v1": 500,
+        "one/one_v2": 500
+      },
+      "two": {
+        "two/two_v1": 324,
+        "two/two_v2": 324,
+        "two/two_v3": 28,
+        "two/two_v4": 324
+      },
+      "three": {
+        "three/three_v1": 233,
+        "three/three_v2": 233,
+        "three/three_v3": 232,
+        "three/three_v4": 70,
+        "three/three_v5": 232
+      },
+      "four": {
+        "four/four_v1": 497,
+        "four/four_v2": 503
+      }
+    }
+  },
+  "elapsed_min": 12.2,
+  "hands_available_per_class": {
+    "thumbs_up": {
+      "thumbs_up/thumbs_up_v1": 661,
+      "thumbs_up/thumbs_up_v2": 356
+    },
+    "thumbs_down": {
+      "thumbs_down/thumbs_down_v1": 765,
+      "thumbs_down/thumbs_down_v2": 322
+    },
+    "fist": {
+      "fist/fist_v1": 699,
+      "fist/fist_v2": 610,
+      "fist/fist_v3": 629
+    },
+    "palm": {
+      "palm/palm_v1": 599,
+      "palm/palm_v2": 474
+    },
+    "one": {
+      "one/one_v1": 544,
+      "one/one_v2": 630
+    },
+    "two": {
+      "two/two_v1": 691,
+      "two/two_v2": 936,
+      "two/two_v3": 28,
+      "two/two_v4": 472
+    },
+    "three": {
+      "three/three_v1": 548,
+      "three/three_v2": 644,
+      "three/three_v3": 530,
+      "three/three_v4": 70,
+      "three/three_v5": 1236
+    },
+    "four": {
+      "four/four_v1": 497,
+      "four/four_v2": 514
+    }
+  },
+  "unmapped_source_labels": {},
+  "extracted": 8000,
+  "missed": 67,
+  "detection_rate_per_class": {
+    "fist": 1.0,
+    "four": 1.0,
+    "one": 0.9823,
+    "palm": 1.0,
+    "three": 1.0,
+    "thumbs_down": 0.9709,
+    "thumbs_up": 0.9833,
+    "two": 0.998
+  },
+  "median_mediapipe_ms": 65.94
+}

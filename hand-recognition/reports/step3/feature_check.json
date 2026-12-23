@@ -1,0 +1,18 @@
+{
+  "softmax_head_val": {
+    "accuracy": 0.997457627118644,
+    "precision_macro": 0.9975274485883583,
+    "recall_macro": 0.9975421940928271,
+    "f1_macro": 0.997521151467115
+  },
+  "embedding_knn5_val": {
+    "accuracy": 0.9966101694915255,
+    "precision_macro": 0.996736309347852,
+    "recall_macro": 0.9967088607594936,
+    "f1_macro": 0.9967031375353044
+  },
+  "epochs_run": 24,
+  "train_minutes": 147.9,
+  "parameters": 642984,
+  "config_hash": "c46bd16dc2"
+}

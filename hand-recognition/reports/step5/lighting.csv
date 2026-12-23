@@ -1,0 +1,4 @@
+condition,hands,brightened,mediapipe_detection,found_and_correct,detection_without_low_light,correct_without_low_light
+normal,320,0.0625,1.0,0.975,1.0,0.9781
+dim,320,0.8781,0.875,0.7469,0.3562,0.3312
+bright,320,0.0,0.9625,0.9375,0.9625,0.9375

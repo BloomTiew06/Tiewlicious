@@ -1,0 +1,117 @@
+{
+  "test_hands": 1167,
+  "test_users": 51,
+  "metrics": {
+    "decision_tree": {
+      "accuracy": 0.9862896315338475,
+      "precision_macro": 0.9855714836061409,
+      "recall_macro": 0.9857581012830055,
+      "f1_macro": 0.9854990624518212,
+      "action_classes_f1": 0.9854990624518212,
+      "at_threshold_0.8": {
+        "correct_action_rate": 0.9854327335047129,
+        "wrong_action_rate": 0.013710368466152529,
+        "false_trigger_rate": null
+      },
+      "per_command": {
+        "accuracy": 0.9862896315338475,
+        "precision_macro": 0.9855714836061409,
+        "recall_macro": 0.9857581012830055,
+        "f1_macro": 0.9854990624518213
+      }
+    },
+    "random_forest": {
+      "accuracy": 0.9931448157669237,
+      "precision_macro": 0.9933119088042688,
+      "recall_macro": 0.9924730925682053,
+      "f1_macro": 0.9928483836290414,
+      "action_classes_f1": 0.9928483836290414,
+      "at_threshold_0.8": {
+        "correct_action_rate": 0.976006855184233,
+        "wrong_action_rate": 0.000856898029134533,
+        "false_trigger_rate": null
+      },
+      "per_command": {
+        "accuracy": 0.9931448157669237,
+        "precision_macro": 0.9933119088042688,
+        "recall_macro": 0.9924730925682053,
+        "f1_macro": 0.9928483836290414
+      }
+    },
+    "cnn_softmax": {
+      "accuracy": 0.9897172236503856,
+      "precision_macro": 0.9903249991390735,
+      "recall_macro": 0.9885414179995226,
+      "f1_macro": 0.9892380474231102,
+      "action_classes_f1": 0.9892380474231102,
+      "at_threshold_0.8": {
+        "correct_action_rate": 0.976006855184233,
+        "wrong_action_rate": 0.001713796058269066,
+        "false_trigger_rate": null
+      },
+      "per_command": {
+        "accuracy": 0.9897172236503856,
+        "precision_macro": 0.9903249991390735,
+        "recall_macro": 0.9885414179995226,
+        "f1_macro": 0.9892380474231102
+      }
+    }
+  },
+  "palm_or_four": {
+    "palm_four_accuracy_model": 0.9967105263157895,
+    "palm_four_accuracy_with_thumb_rule": 1.0,
+    "accuracy_with_thumb_rule": 0.9914310197086547
+  },
+  "with_rejection": {
+    "rejected": 0.01456726649528706,
+    "accuracy_of_accepted": 0.9965217391304347,
+    "wrong_action_rate": 0.003427592116538132,
+    "rejected_far": 0.009425878320479864,
+    "rejected_sideways_thumb": 0.000856898029134533,
+    "rejected_fingers": 0.004284490145672665
+  },
+  "mirrored_test": {
+    "accuracy": 0.9914310197086547,
+    "rejected": 0.015424164524421594,
+    "accuracy_of_accepted": 0.9965187119234117,
+    "wrong_action_rate": 0.003427592116538132
+  },
+  "latency_ms_median": {
+    "mediapipe_ms (dataset run)": 65.84,
+    "cnn_features_ms": 52.13,
+    "random_forest_ms": 1.86
+  },
+  "live_classifier": "random_forest",
+  "tree": {
+    "trees": 25,
+    "mean_depth": 7.3,
+    "text": "25 trees, mean depth 7.3"
+  },
+  "lighting": {
+    "normal": {
+      "hands": 320,
+      "brightened": 0.0625,
+      "mediapipe_detection": 1.0,
+      "found_and_correct": 0.975,
+      "detection_without_low_light": 1.0,
+      "correct_without_low_light": 0.9781
+    },
+    "dim": {
+      "hands": 320,
+      "brightened": 0.8781,
+      "mediapipe_detection": 0.875,
+      "found_and_correct": 0.7469,
+      "detection_without_low_light": 0.3562,
+      "correct_without_low_light": 0.3312
+    },
+    "bright": {
+      "hands": 320,
+      "brightened": 0.0,
+      "mediapipe_detection": 0.9625,
+      "found_and_correct": 0.9375,
+      "detection_without_low_light": 0.9625,
+      "correct_without_low_light": 0.9375
+    }
+  },
+  "config_hash": "b6142e2681"
+}

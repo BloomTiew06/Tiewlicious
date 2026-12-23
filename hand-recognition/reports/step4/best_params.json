@@ -1,0 +1,13 @@
+{
+  "best_params": {
+    "ccp_alpha": 0.0005,
+    "criterion": "entropy",
+    "max_depth": null,
+    "min_samples_leaf": 1
+  },
+  "cv_mean": 0.9932300975591988,
+  "cv_std": 0.003349691094490043,
+  "depth": 5,
+  "leaves": 17,
+  "config_hash": "c46bd16dc2"
+}
